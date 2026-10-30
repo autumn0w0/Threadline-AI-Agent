@@ -1,66 +1,48 @@
-import os
-from dotenv import load_dotenv
-from fastapi import HTTPException
-from pymongo import MongoClient
-from typing import List, Dict, Any
+import threading
 
-from weaviate.util import generate_uuid5
-from weaviate.classes.init import Auth
-from datetime import datetime, timedelta, timezone
+class ThreadUserProjectStorage:
+    _instance = None
+    _lock = threading.Lock()
 
-from pymongo import ReturnDocument
+    def __new__(cls):
+        if not cls._instance:
+            with cls._lock:
+                if not cls._instance:
+                    cls._instance = super().__new__(cls)
+        return cls._instance
 
-import sys
-sys.path.append("../..")
-from helpers.database.thread_shared_storage import ThreadUserProjectStorage
-from helpers.logger import get_logger
+    # Set the full user data (from MongoDB)
+    def set_user_data(self, user_data: dict):
+        self._instance.user_data = user_data
 
-logger = get_logger()
-load_dotenv()
-# mongo
-mongo_user = os.getenv("MONGODB_USERNAME")
-mongo_password = os.getenv("MONGODB_PASSWORD")
-mongo_host = os.getenv("MONGODB_HOST")
-mongo_port = os.getenv("MONGODB_PORT")
-mongo_auth_mechanism = os.getenv("MONGODB_AUTHMECHANISM")
+    # Get the full user data
+    def get_user_data(self) -> dict:
+        return getattr(self._instance, "user_data", None)
 
-# Construct the MongoDB connection string
-MONGO_CONNECTION_STRING = f"mongodb://{mongo_user}:{mongo_password}@{mongo_host}:{mongo_port}/?authMechanism={mongo_auth_mechanism}"
+    # Get all projects for the user
+    def get_projects(self) -> list:
+        user_data = self.get_user_data()
+        if user_data and "projects" in user_data:
+            return user_data["projects"]
+        return []
 
-
-def connect_to_mongodb():
-    """
-    Connects to the MongoDB instance using the provided connection string.
-
-    Returns:
-        MongoClient: The MongoDB client instance.
-    """
-    try:
-        client = MongoClient(MONGO_CONNECTION_STRING)
-        logger.debug("Connected successfully to MongoDB!")
-        return client
-    except Exception as e:
-        logger.error(f"Failed to connect to MongoDB: {e}")
+    # Get a specific project by project_id
+    def get_project(self, project_id: str) -> dict:
+        for project in self.get_projects():
+            if project["project_id"] == project_id:
+                return project
         return None
-    
 
-def get_project_db_collections(project_id: str) -> Dict[str, Any]:
-    """
-    Returns a dictionary of PyMongo collection objects for a given project.
-    """
-    # Connect to MongoDB
-    mongo_client = connect_to_mongodb()
-    if not mongo_client:
-        raise HTTPException(status_code=500, detail="MongoDB connection failed")
+    # Get MongoDB collections for a project
+    def get_project_mongodb_collections(self, project_id: str) -> dict:
+        project = self.get_project(project_id)
+        if project and "mongodb" in project:
+            return project["mongodb"].get("collections", {})
+        return {}
 
-    # Get user/project config from thread storage
-    storage = ThreadUserProjectStorage().get_thread_storage()
-    project_collections_config = storage.get_project_mongodb_collections(project_id)
-    db_name = storage.get_user_data()["db_name"]
-
-    # Build dictionary of PyMongo collection objects
-    collections = {}
-    for key, collection_name in project_collections_config.items():
-        collections[key] = mongo_client[db_name][collection_name]
-
-    return collections
+    # Get Weaviate collections for a project
+    def get_project_weaviate_collections(self, project_id: str) -> dict:
+        project = self.get_project(project_id)
+        if project and "weaviate" in project:
+            return project["weaviate"].get("collections", {})
+        return {}
