@@ -11,8 +11,8 @@ from pymongo import ReturnDocument
 
 import sys
 sys.path.append("../..")
-from helpers.database.thread_shared_storage import ThreadUserProjectStorage
-from helpers.logger import get_logger
+from helper.database.thread_shared_storage import ThreadUserProjectStorage
+from helper.logger import get_logger
 
 logger = get_logger()
 load_dotenv()
