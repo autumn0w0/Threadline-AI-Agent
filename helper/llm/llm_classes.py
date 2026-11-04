@@ -11,7 +11,7 @@ from openai import OpenAI
 import sys
 
 sys.path.insert(1, "../../")
-from helper.logger import get_logger
+from helpers.logger import get_logger
 
 logger = get_logger(__name__)
 
