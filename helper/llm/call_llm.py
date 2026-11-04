@@ -6,8 +6,8 @@ from typing import Dict, Any, Union, Optional
 import sys
 
 sys.path.insert(1, "../../")
-from helpers.llm.llm_classes import LLM
-from helpers.logger import get_logger
+from helper.llm.llm_classes import LLM
+from helper.logger import get_logger
 
 logger = get_logger(__name__)
 
