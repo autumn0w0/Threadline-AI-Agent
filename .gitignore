@@ -9,3 +9,8 @@ dist/
 build/
 *.log
 logs/
+
+# AWS credentials downloads
+*accessKeys*.csv
+*credentials*.csv
+logs/
