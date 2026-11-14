@@ -4,14 +4,8 @@ from fastapi import HTTPException
 from pymongo import MongoClient
 from typing import List, Dict, Any
 
-from weaviate.util import generate_uuid5
-from weaviate.classes.init import Auth
-from datetime import datetime, timedelta, timezone
 
-from pymongo import ReturnDocument
 
-import sys
-sys.path.append("../..")
 from helper.database.thread_shared_storage import ThreadUserProjectStorage
 from helper.logger import get_logger
 

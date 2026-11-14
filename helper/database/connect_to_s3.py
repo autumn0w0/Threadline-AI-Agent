@@ -136,3 +136,21 @@ def delete_user_images(user_id: str) -> int:
             deleted += len(objects)
     logger.info(f"Deleted {deleted} image(s) for user {user_id}")
     return deleted
+
+
+def image_ref_belongs_to(image_ref: str, user_id: str, item_id: str) -> bool:
+    """True if image_ref is exactly closet/{user_id}/{item_id}.{allowed ext}."""
+    base, _, ext = (image_ref or "").rpartition(".")
+    return base == f"closet/{user_id}/{item_id}" and ext in ALLOWED_CONTENT_TYPES.values()
+
+
+def content_type_for_key(key: str) -> str:
+    ext = key.rpartition(".")[2]
+    for content_type, e in ALLOWED_CONTENT_TYPES.items():
+        if e == ext:
+            return content_type
+    raise ValueError(f"Unknown image extension: {ext}")
+
+
+def image_size(key: str) -> int:
+    return get_s3_client().head_object(Bucket=S3_BUCKET_NAME, Key=key)["ContentLength"]

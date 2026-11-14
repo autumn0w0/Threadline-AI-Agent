@@ -4,12 +4,13 @@ Create the Threadline MongoDB collections (empty) with validation rules and inde
 Collections:
   - users         : one document per user (profile + preferences)
   - closet_items  : one document per garment, shared by all users, keyed by user_id
+  - closet_drafts : AI suggestions awaiting user confirmation (TTL)
 
 Safe to run multiple times: existing collections are kept, their validators
 are updated, and indexes are only created if missing.
 
 Usage:
-    python test/db_creation.py
+    python pipelines/db_creation.py
 """
 import os
 import sys
@@ -110,9 +111,29 @@ CLOSET_ITEMS_INDEXES = [
     ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
 ]
 
+# AI suggestions waiting for the user to confirm. Auto-deleted after a day.
+CLOSET_DRAFTS_VALIDATOR = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["_id", "user_id", "image_ref", "suggestion", "created_at"],
+        "properties": {
+            "_id": {"bsonType": "string", "description": "item_id"},
+            "user_id": {"bsonType": "string"},
+            "image_ref": {"bsonType": "string"},
+            "suggestion": {"bsonType": "object"},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+CLOSET_DRAFTS_INDEXES = [
+    ([("created_at", 1)], {"name": "draft_ttl", "expireAfterSeconds": int(os.getenv("DRAFT_TTL_SECONDS", 86400))}),
+]
+
 COLLECTIONS = {
     "users": (USERS_VALIDATOR, USERS_INDEXES),
     "closet_items": (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
+    "closet_drafts": (CLOSET_DRAFTS_VALIDATOR, CLOSET_DRAFTS_INDEXES),
 }
 
 

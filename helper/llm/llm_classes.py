@@ -12,6 +12,7 @@ import sys
 
 sys.path.insert(1, "../../")
 from helper.logger import get_logger
+from helper.llm.prompts import prompt_env
 
 logger = get_logger(__name__)
 
@@ -46,9 +47,8 @@ class LLM:
         self.response_format = response_format
         self.endpoint = endpoint
         
-        # Initialize Jinja2 environment
-        template_dir = Path(__file__).parent.parent.parent / "ai_agents" / "prompts"
-        self.jinja_env = Environment(loader=FileSystemLoader(str(template_dir)))
+        # Prompt templates come from the top-level prompts/ folder
+        self.jinja_env = prompt_env
         
         logger.info(f"Initialized LLM: {model_type}/{model_name}")
     
