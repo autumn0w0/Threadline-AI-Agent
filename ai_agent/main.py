@@ -1,9 +1,19 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from ai_agent.api.routes import closet, health
+from helper import observability
 from helper.settings import settings
 
-app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.debug)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    observability.flush()  # send any traces still buffered
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", debug=settings.debug, lifespan=lifespan)
 app.include_router(health.router, prefix=settings.api_prefix)
 app.include_router(closet.router, prefix=settings.api_prefix)
 

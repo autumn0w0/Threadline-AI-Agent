@@ -26,7 +26,7 @@ SUGGESTION = GarmentSuggestion(
 def fake_vision(monkeypatch):
     calls = []
 
-    def fake(image, mime_type):
+    def fake(image, mime_type, **_):
         calls.append(mime_type)
         return SUGGESTION
 
@@ -90,7 +90,7 @@ def test_cannot_use_someone_elses_image(client):
 
 
 def test_non_garment_photo(client, monkeypatch):
-    monkeypatch.setattr(closet, "analyze_garment", lambda *_: GarmentSuggestion(is_garment=False))
+    monkeypatch.setattr(closet, "analyze_garment", lambda *_, **__: GarmentSuggestion(is_garment=False))
     assert _analyze(client, _upload(client)).status_code == 422
 
 

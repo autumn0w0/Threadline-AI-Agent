@@ -14,6 +14,13 @@ class Settings(BaseSettings):
 
     google_api_key: str | None = None
 
+    # Langfuse tracing (off when keys are missing or langfuse_enabled is false)
+    langfuse_enabled: bool = True
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_host: str = "http://localhost:3000"
+    langfuse_prompt_label: str = "production"
+
     # Closet ingestion
     max_image_bytes: int = 10 * 1024 * 1024        # 10 MB
     draft_ttl_seconds: int = 24 * 60 * 60          # unconfirmed AI suggestions expire after 1 day

@@ -14,6 +14,14 @@ PyYAML>=6.0,<7.0
 colorlog>=6.8,<7.0
 boto3>=1.34,<2.0
 
+# AI layer: LangChain models, LangGraph agents, Langfuse tracing
+langchain-core>=1.0,<2.0
+langchain-google-genai>=4.0,<5.0
+langchain-cohere>=0.5,<1.0
+langgraph>=1.0,<2.0
+langgraph-checkpoint-mongodb>=0.2,<1.0
+langfuse>=4.0,<6.0
+
 # Testing
 pytest>=8.0
 httpx>=0.27

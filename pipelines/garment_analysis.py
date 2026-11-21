@@ -6,13 +6,18 @@ Garment photo -> GarmentSuggestion.
 3. Blank out anything the model was not confident about, so the user fills it
    in instead of trusting a guess (PRD 6.1 step 3).
 """
+import base64
+
+from langchain_core.messages import HumanMessage
+from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, Field
 
 from data import taxonomy
 from data.schemas import ATTRIBUTE_FIELDS, GarmentSuggestion, ItemAttributes
-from helper.llm.prompts import render_prompt
-from helper.llm.vision import extract_from_image
+from helper.llm.models import get_vision_llm
+from helper.llm.prompts import LoadedPrompt, load_prompt
 from helper.logger import get_logger
+from helper.observability import trace_config
 from helper.settings import settings
 
 logger = get_logger(__name__)
@@ -48,8 +53,8 @@ class VisionGarment(BaseModel):
     confidence: FieldConfidence = Field(default_factory=FieldConfidence)
 
 
-def build_prompt() -> str:
-    return render_prompt(
+def load_garment_prompt() -> LoadedPrompt:
+    return load_prompt(
         GARMENT_PROMPT,
         categories=taxonomy.CATEGORIES,
         colors=taxonomy.COLORS,
@@ -57,6 +62,18 @@ def build_prompt() -> str:
         formality=taxonomy.FORMALITY,
         seasons=taxonomy.SEASONS,
     )
+
+
+def build_prompt() -> str:
+    return load_garment_prompt().text
+
+
+def build_messages(image: bytes, mime_type: str, prompt: str) -> list[HumanMessage]:
+    """One user message: the photo plus the instructions."""
+    return [HumanMessage(content=[
+        {"type": "image", "base64": base64.b64encode(image).decode(), "mime_type": mime_type},
+        {"type": "text", "text": prompt},
+    ])]
 
 
 def to_suggestion(raw: VisionGarment, min_confidence: float | None = None) -> GarmentSuggestion:
@@ -96,8 +113,20 @@ def to_suggestion(raw: VisionGarment, min_confidence: float | None = None) -> Ga
     )
 
 
-def analyze_garment(image: bytes, mime_type: str) -> GarmentSuggestion:
-    raw = extract_from_image(image, mime_type, build_prompt(), VisionGarment)
+def analyze_garment(image: bytes, mime_type: str, *, user_id: str | None = None) -> GarmentSuggestion:
+    prompt = load_garment_prompt()
+    # The prompt step carries the Langfuse prompt reference, so the generation
+    # after it is linked to that prompt version in the trace.
+    chain = RunnableLambda(lambda _: build_messages(image, mime_type, prompt.text)).with_config(
+        run_name="build_messages", metadata=prompt.link_metadata
+    ) | get_vision_llm(structured=VisionGarment)
+    raw = chain.invoke(
+        {},
+        config=trace_config(
+            "closet_analyze", user_id=user_id, tags=["closet"],
+            metadata={"mime_type": mime_type, "image_bytes": len(image), "prompt_version": prompt.version},
+        ),
+    )
     suggestion = to_suggestion(raw)
     logger.info(
         f"Garment analysed: is_garment={suggestion.is_garment} category={suggestion.category} "
