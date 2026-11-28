@@ -4,7 +4,8 @@ import os
 os.environ.update({
     "AWS_ACCESS_KEY_ID": "testing", "AWS_SECRET_ACCESS_KEY": "testing",
     "AWS_SESSION_TOKEN": "testing", "AWS_DEFAULT_REGION": "eu-north-1",
-    "GOOGLE_API_KEY": "test-key",
+    "GOOGLE_API_KEY": "test-key", "COHERE_API_KEY": "test-key",
+    "LANGFUSE_ENABLED": "false",  # never send traces from tests
 })
 
 import mongomock

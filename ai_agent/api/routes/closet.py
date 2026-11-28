@@ -108,7 +108,7 @@ def analyze_item(
 
     image = s3.download_image(body.image_ref)
     try:
-        suggestion = analyze_garment(image, s3.content_type_for_key(body.image_ref))
+        suggestion = analyze_garment(image, s3.content_type_for_key(body.image_ref), user_id=user_id)
     except Exception as e:
         logger.error(f"Garment analysis failed for {item_id}: {e}", exc_info=True)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not analyse the image, please try again")
