@@ -1,0 +1,342 @@
+"""
+Outfit recommendation graph (FR-05, FR-06).
+
+    parse_request -> fetch_closet -> score -> stylist -> grounding_check -> END
+                          |             |        ^              |
+                          +-> END       +-> END  +--- retry ----+   (once; then template reasons)
+
+- parse_request   LLM: free text (+ previous turn) -> OutfitRequest
+- fetch_closet    the user's own items from Mongo
+- score           pipelines/outfit_scoring.py, no LLM: top N + swaps
+- stylist         LLM: a short reason per outfit, citing item IDs only
+- grounding_check every ID must be a real item the user owns and belong to that
+                  outfit; no body-related language. One retry, then template reasons.
+
+The scoring decides the outfits; the LLM only reads the request and explains.
+
+    graph = build_outfit_graph(checkpointer)
+    state = run_outfit_graph(graph, db=db, user_id="u1", thread_id="thr_..", message="dinner, smart casual")
+"""
+import json
+import re
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig, RunnableLambda
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
+
+from ai_agent.agents import tools
+from ai_agent.agents.state import OutfitState
+from data.schemas import OutfitRequest
+from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASONS, SEASON_ALIASES
+from helper.llm.models import get_llm
+from helper.llm.prompts import load_prompt
+from helper.logger import get_logger
+from helper.observability import trace_config
+
+logger = get_logger(__name__)
+
+PARSE_PROMPT = "outfits/parse_request.jinja"
+STYLIST_PROMPT = "outfits/stylist.jinja"
+MAX_STYLIST_ATTEMPTS = 2   # first try + one retry
+
+ITEM_ID_PATTERN = re.compile(r"\bitm_[A-Za-z0-9_-]+")
+# Garment-only language (PRD 11): no comments on the wearer's body
+BODY_TERMS = re.compile(
+    r"\b(flatter\w*|slimming|thinner|figure|body[- ]?(type|shape)|curves?|curvy|weight|"
+    r"tummy|belly|hips?|thighs?|plus[- ]size|hides?|hiding|conceal\w*)\b",
+    re.IGNORECASE,
+)
+
+
+# ---------------------------------------------------------------------------
+# LLM output schemas (flat, so they work as Gemini response schemas)
+# ---------------------------------------------------------------------------
+class StylistOutfit(BaseModel):
+    outfit_id: str
+    summary: str
+    reasons: list[str] = Field(default_factory=list)
+    item_ids: list[str] = Field(default_factory=list)
+
+
+class StylistOutput(BaseModel):
+    outfits: list[StylistOutfit] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+def _db(config: RunnableConfig):
+    return config["configurable"]["db"]
+
+
+def _items_by_id(state: OutfitState) -> dict[str, dict]:
+    return {it["item_id"]: it for it in state.get("candidates") or []}
+
+
+def _outfit_view(outfit: dict, by_id: dict[str, dict]) -> dict:
+    """Outfit as the prompts see it: IDs plus readable labels."""
+    return {
+        "outfit_id": outfit["outfit_id"],
+        "sub_scores": outfit.get("sub_scores") or {},
+        "missing_slots": outfit.get("missing_slots") or [],
+        "items": [
+            {"slot": slot, "item_id": iid, "label": _describe(by_id.get(iid, {"item_id": iid}))}
+            for slot, iid in outfit["items"].items()
+        ],
+    }
+
+
+def _describe(item: dict) -> str:
+    a = item.get("attributes") or {}
+    bits = [tools.label(item)]
+    details = [x for x in [", ".join(a.get("colors") or []), a.get("pattern"), a.get("formality"),
+                           "/".join(a.get("style") or [])] if x and x != "solid"]
+    return f"{bits[0]} ({'; '.join(details)})" if details else bits[0]
+
+
+def _chain(prompt, llm):
+    """prompt -> llm, with the Langfuse prompt version linked to the generation."""
+    return RunnableLambda(lambda _: [HumanMessage(content=prompt.text)]).with_config(
+        run_name="build_messages", metadata=prompt.link_metadata
+    ) | llm
+
+
+OUTERWEAR_WORDS = re.compile(r"\b(cold|chilly|freezing|rain\w*|wind\w*|snow\w*|winter|jacket|coat)\b", re.I)
+
+
+def keyword_request(message: str) -> OutfitRequest:
+    """Rough parse without the LLM (used when the parser call fails): dress code, season, outerwear."""
+    text = " ".join(message.lower().replace("-", " ").split())
+    formality = None
+    for word in sorted([*FORMALITY, *FORMALITY_ALIASES], key=len, reverse=True):  # "smart casual" before "casual"
+        if re.search(rf"\b{re.escape(word.replace('-', ' '))}\b", text):
+            formality = word
+            break
+    season = next((w for w in [*SEASONS, *SEASON_ALIASES] if re.search(rf"\b{w}\b", text)), None)
+    return OutfitRequest(formality=formality, season=season, needs_outerwear=bool(OUTERWEAR_WORDS.search(text)))
+
+
+# ---------------------------------------------------------------------------
+# nodes
+# ---------------------------------------------------------------------------
+def parse_request(state: OutfitState, config: RunnableConfig) -> dict:
+    turn = state.get("turn") or 0
+    previous = state.get("request") if turn > 0 else None
+    by_id = _items_by_id(state)
+    prompt = load_prompt(
+        PARSE_PROMPT,
+        message=state["message"],
+        previous_request=json.dumps(previous) if previous else None,
+        previous_outfits=[_outfit_view(o, by_id) for o in state.get("outfits") or []] if previous else [],
+        formality=FORMALITY, seasons=SEASONS, colors=COLORS,
+    )
+    errors: list[str] = []
+    try:
+        parsed: OutfitRequest = _chain(prompt, get_llm(structured=OutfitRequest, temperature=0)).invoke({}, config=config)
+        if not isinstance(parsed, OutfitRequest):
+            parsed = OutfitRequest.model_validate(parsed)
+    except Exception as e:
+        logger.warning(f"parse_request fell back: {e}")
+        errors.append(f"parse_request failed: {type(e).__name__}")
+        parsed = OutfitRequest(**previous) if previous else keyword_request(state["message"])
+
+    # reset per-turn fields (the checkpointer keeps the previous turn's values)
+    return {
+        "request": parsed.model_dump(),
+        "errors": errors, "grounding_errors": [], "stylist_attempts": 0,
+        "explanations": [], "note": None, "reason_source": "none",
+    }
+
+
+def fetch_closet(state: OutfitState, config: RunnableConfig) -> dict:
+    items = tools.search_closet(_db(config), state["user_id"])
+    owned = {it["item_id"] for it in items}
+    request = dict(state["request"])
+    # IDs from the parser must be the user's own items; anything else is dropped
+    request["keep_item_ids"] = [i for i in request.get("keep_item_ids") or [] if i in owned]
+    request["exclude_item_ids"] = [i for i in request.get("exclude_item_ids") or [] if i in owned]
+    update: dict[str, Any] = {"candidates": items, "request": request}
+    if not items:
+        note = "Your closet is empty. Add a few items and I can put outfits together."
+        update.update(outfits=[], note=note, messages=[AIMessage(content=note)])
+    return update
+
+
+def score(state: OutfitState, config: RunnableConfig) -> dict:
+    result = tools.score_outfits(state["candidates"], state["request"], limit=state.get("limit") or 3)
+    outfits = [{"outfit_id": f"o{n}", "rank": n, **o.to_dict()} for n, o in enumerate(result.outfits, start=1)]
+    update: dict[str, Any] = {"outfits": outfits, "note": result.note}
+    if not outfits:
+        update["messages"] = [AIMessage(content=result.note or "I couldn't build an outfit for this request.")]
+    logger.info(f"Scored {len(outfits)} outfits from {result.eligible_count} eligible items")
+    return update
+
+
+def stylist(state: OutfitState, config: RunnableConfig) -> dict:
+    by_id = _items_by_id(state)
+    attempts = (state.get("stylist_attempts") or 0) + 1
+    prompt = load_prompt(
+        STYLIST_PROMPT,
+        request=json.dumps({k: v for k, v in state["request"].items() if v}),
+        outfits=[_outfit_view(o, by_id) for o in state["outfits"]],
+        grounding_errors=state.get("grounding_errors") or [],
+    )
+    try:
+        out = _chain(prompt, get_llm(structured=StylistOutput, temperature=0.4)).invoke({}, config=config)
+        if not isinstance(out, StylistOutput):
+            out = StylistOutput.model_validate(out)
+        explanations = [e.model_dump() for e in out.outfits]
+        errors = state.get("errors") or []
+    except Exception as e:
+        logger.warning(f"stylist call failed (attempt {attempts}): {e}")
+        explanations = []
+        errors = (state.get("errors") or []) + [f"stylist failed: {type(e).__name__}"]
+    return {"explanations": explanations, "stylist_attempts": attempts, "errors": errors}
+
+
+def check_grounding(explanations: list[dict], outfits: list[dict]) -> list[str]:
+    """Problems with the stylist's answer; empty list means it is grounded."""
+    problems: list[str] = []
+    if not explanations:
+        return ["no explanations were returned"]
+    by_outfit = {o["outfit_id"]: set(o["items"].values()) for o in outfits}
+    seen: set[str] = set()
+    for e in explanations:
+        oid = e.get("outfit_id")
+        if oid not in by_outfit:
+            problems.append(f"unknown outfit_id {oid!r}")
+            continue
+        if oid in seen:
+            problems.append(f"{oid} is explained twice")
+        seen.add(oid)
+        text = " ".join([e.get("summary") or "", *(e.get("reasons") or [])])
+        if not (e.get("summary") or "").strip() or not e.get("reasons"):
+            problems.append(f"{oid} needs a summary and at least one reason")
+        cited = set(e.get("item_ids") or []) | set(ITEM_ID_PATTERN.findall(text))
+        foreign = sorted(cited - by_outfit[oid])
+        if foreign:
+            problems.append(f"{oid} mentions item IDs that are not in it: {', '.join(foreign)}")
+        body = sorted({m.group(0).lower() for m in BODY_TERMS.finditer(text)})
+        if body:
+            problems.append(f"{oid} comments on the body ({', '.join(body)}); talk about the clothes only")
+    missing = sorted(set(by_outfit) - seen)
+    if missing:
+        problems.append(f"missing explanations for {', '.join(missing)}")
+    return problems
+
+
+SUB_SCORE_REASONS = {
+    "color": "The colours sit well together",
+    "formality": "The pieces match the dress code",
+    "pattern": "Patterns are balanced, so nothing competes",
+    "style": "The pieces share the same style",
+}
+
+
+def template_explanations(outfits: list[dict], by_id: dict[str, dict], request: dict) -> list[dict]:
+    """Plain, always-safe reasons built from the sub-scores (used when the LLM can't be grounded)."""
+    out = []
+    for o in outfits:
+        names = [tools.label(by_id[i]).lower() for i in o["items"].values() if i in by_id]
+        top = sorted(o.get("sub_scores", {}).items(), key=lambda kv: -kv[1])[:2]
+        reasons = [SUB_SCORE_REASONS[k] + "." for k, v in top if v >= 0.6] or ["A simple, balanced combination."]
+        if o.get("missing_slots"):
+            reasons.append(f"Adding {', '.join(o['missing_slots'])} would complete the look.")
+        pieces = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        occasion = request.get("occasion")
+        summary = pieces[:1].upper() + pieces[1:] + (f" for {occasion}" if occasion and len(occasion) <= 40 else "")
+        out.append({"outfit_id": o["outfit_id"], "summary": summary, "reasons": reasons,
+                    "item_ids": list(o["items"].values())})
+    return out
+
+
+def _final_message(outfits: list[dict], explanations: list[dict], note: str | None) -> AIMessage:
+    by_outfit = {e["outfit_id"]: e for e in explanations}
+    lines = [f"{o['rank']}. {by_outfit.get(o['outfit_id'], {}).get('summary', o['outfit_id'])}" for o in outfits]
+    if note:
+        lines.append(note)
+    return AIMessage(content="\n".join(lines))
+
+
+def grounding_check(state: OutfitState, config: RunnableConfig) -> dict:
+    outfits = state["outfits"]
+    # Re-check ownership in the database: items may have been deleted since fetch
+    all_ids = [i for o in outfits for i in o["items"].values()]
+    owned = {it["item_id"] for it in tools.get_items(_db(config), state["user_id"], all_ids)}
+    kept = [dict(o) for o in outfits if set(o["items"].values()) <= owned]
+    if len(kept) < len(outfits):
+        logger.warning(f"Dropped {len(outfits) - len(kept)} outfit(s) with items the user no longer owns")
+    for n, o in enumerate(kept, start=1):
+        o["rank"] = n
+    explanations = [e for e in state.get("explanations") or [] if e.get("outfit_id") in {o["outfit_id"] for o in kept}]
+
+    problems = check_grounding(explanations, kept) if kept else []
+    if not problems:
+        source = "llm" if kept else "none"
+        return {"outfits": kept, "explanations": explanations, "reason_source": source, "grounding_errors": [],
+                "messages": [_final_message(kept, explanations, state.get("note"))]}
+
+    attempts = state.get("stylist_attempts") or 0
+    logger.warning(f"Grounding failed (attempt {attempts}): {problems}")
+    if attempts < MAX_STYLIST_ATTEMPTS:
+        return {"outfits": kept, "grounding_errors": problems}
+
+    fallback = template_explanations(kept, _items_by_id(state), state["request"])
+    return {"outfits": kept, "explanations": fallback, "reason_source": "template", "grounding_errors": problems,
+            "messages": [_final_message(kept, fallback, state.get("note"))]}
+
+
+# ---------------------------------------------------------------------------
+# graph
+# ---------------------------------------------------------------------------
+def _after_fetch(state: OutfitState) -> str:
+    return "score" if state.get("candidates") else END
+
+
+def _after_score(state: OutfitState) -> str:
+    return "stylist" if state.get("outfits") else END
+
+
+def _after_check(state: OutfitState) -> str:
+    retry = state.get("grounding_errors") and state.get("reason_source") not in ("llm", "template")
+    return "stylist" if retry else END
+
+
+def build_outfit_graph(checkpointer=None):
+    g = StateGraph(OutfitState)
+    g.add_node("parse_request", parse_request)
+    g.add_node("fetch_closet", fetch_closet)
+    g.add_node("score", score)
+    g.add_node("stylist", stylist)
+    g.add_node("grounding_check", grounding_check)
+
+    g.add_edge(START, "parse_request")
+    g.add_edge("parse_request", "fetch_closet")
+    g.add_conditional_edges("fetch_closet", _after_fetch, ["score", END])
+    g.add_conditional_edges("score", _after_score, ["stylist", END])
+    g.add_edge("stylist", "grounding_check")
+    g.add_conditional_edges("grounding_check", _after_check, ["stylist", END])
+    return g.compile(checkpointer=checkpointer)
+
+
+def thread_config(thread_id: str, db, user_id: str, *, refine: bool) -> RunnableConfig:
+    """One traced run: user, conversation (thread) and flow show up in Langfuse."""
+    flow = "outfit_refine" if refine else "outfit_recommend"
+    config = trace_config(flow, user_id=user_id, session_id=thread_id, tags=["outfits"])
+    config["configurable"] = {"thread_id": thread_id, "db": db}
+    return config
+
+
+def run_outfit_graph(graph, *, db, user_id: str, thread_id: str, message: str,
+                     limit: int | None = None, refine: bool = False) -> OutfitState:
+    """Run one turn. On refine, the previous state for thread_id is loaded by the checkpointer."""
+    config = thread_config(thread_id, db, user_id, refine=refine)
+    previous = graph.get_state(config).values if refine else {}
+    turn = (previous.get("turn", 0) + 1) if previous else 0
+    inputs: dict[str, Any] = {
+        "messages": [HumanMessage(content=message)], "message": message, "user_id": user_id, "turn": turn,
+        "limit": limit or previous.get("limit") or 3,
+    }
+    return graph.invoke(inputs, config=config)

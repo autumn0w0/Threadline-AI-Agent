@@ -1,7 +1,8 @@
 """Pydantic models shared by the API, pipelines and LLM calls."""
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from data.taxonomy import (
     Category, normalize_category, normalize_colors, normalize_formality,
@@ -146,10 +147,119 @@ class ClosetItemList(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Recommendations (next step)
+# Outfit recommendations (FR-05, FR-06)
 # ---------------------------------------------------------------------------
 class OutfitRequest(BaseModel):
+    """
+    What the user asked for, in taxonomy terms. parse_request fills it from free
+    text (and the previous turn on refine); the scoring engine reads it.
+    """
     occasion: str | None = None
+    formality: str | None = None               # one of taxonomy.FORMALITY
+    season: str | None = None                  # one of taxonomy.SEASONS
+    weather: str | None = None                 # free text, e.g. "cold and rainy"
+    needs_outerwear: bool = False
     style_preferences: list[str] = Field(default_factory=list)
-    weather_context: str | None = None
-    limit: int = Field(default=3, ge=1, le=10)
+    preferred_colors: list[str] = Field(default_factory=list)
+    avoid_colors: list[str] = Field(default_factory=list)
+    keep_item_ids: list[str] = Field(default_factory=list)      # every outfit must use these
+    exclude_item_ids: list[str] = Field(default_factory=list)   # never use these
+
+    @field_validator("formality", mode="before")
+    @classmethod
+    def _formality(cls, v):
+        return normalize_formality(v)
+
+    @field_validator("season", mode="before")
+    @classmethod
+    def _season(cls, v):
+        seasons = normalize_seasons([v]) if isinstance(v, str) and v.strip() else []
+        return seasons[0] if len(seasons) == 1 else None
+
+    @field_validator("preferred_colors", "avoid_colors", mode="before")
+    @classmethod
+    def _colors(cls, v):
+        return normalize_colors(v)
+
+    @field_validator("style_preferences", mode="before")
+    @classmethod
+    def _styles(cls, v):
+        return normalize_labels(v)
+
+    @field_validator("keep_item_ids", "exclude_item_ids", mode="before")
+    @classmethod
+    def _ids(cls, v):
+        return list(dict.fromkeys(i.strip() for i in v or [] if isinstance(i, str) and i.strip()))
+
+    @field_validator("occasion", "weather", mode="before")
+    @classmethod
+    def _text(cls, v):
+        return v.strip() or None if isinstance(v, str) else v
+
+
+class RecommendRequest(BaseModel):
+    message: str | None = Field(default=None, max_length=1000, examples=["Dinner with friends on Friday, smart casual"])
+    occasion: str | None = Field(default=None, max_length=120)
+    weather_context: str | None = Field(default=None, max_length=200)
+    style_preferences: list[str] = Field(default_factory=list, max_length=10)
+    limit: int = Field(default=3, ge=1, le=5)
+
+    @model_validator(mode="after")
+    def _needs_something(self):
+        if not (self.message or "").strip() and not (self.occasion or "").strip():
+            raise ValueError("Send a message or an occasion")
+        return self
+
+    def as_text(self) -> str:
+        """One line for the parser; structured fields are stated explicitly."""
+        parts = [self.message.strip()] if self.message and self.message.strip() else []
+        if self.occasion:
+            parts.append(f"Occasion: {self.occasion}")
+        if self.weather_context:
+            parts.append(f"Weather: {self.weather_context}")
+        if self.style_preferences:
+            parts.append(f"Style: {', '.join(self.style_preferences)}")
+        return ". ".join(parts)
+
+
+class RefineRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000, examples=["swap the shoes", "make it more formal"])
+    limit: int | None = Field(default=None, ge=1, le=5)
+
+
+class OutfitItemOut(BaseModel):
+    item_id: str
+    slot: str
+    category: str
+    type: str
+    name: str | None = None
+    colors: list[str] = Field(default_factory=list)
+    image_url: str | None = None
+
+
+class SwapOption(BaseModel):
+    slot: str
+    item: OutfitItemOut
+    score: float
+
+
+class OutfitOut(BaseModel):
+    outfit_id: str
+    rank: int
+    score: float
+    sub_scores: dict[str, float]
+    items: list[OutfitItemOut]
+    summary: str
+    reasons: list[str]
+    swaps: list[SwapOption] = Field(default_factory=list)
+    missing_slots: list[str] = Field(default_factory=list)
+
+
+class RecommendationOut(BaseModel):
+    thread_id: str
+    request_id: str
+    result_id: str
+    request: OutfitRequest
+    outfits: list[OutfitOut]
+    reason_source: Literal["llm", "template", "none"]
+    note: str | None = None

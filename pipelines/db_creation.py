@@ -5,6 +5,10 @@ Collections:
   - users         : one document per user (profile + preferences)
   - closet_items  : one document per garment, shared by all users, keyed by user_id
   - closet_drafts : AI suggestions awaiting user confirmation (TTL)
+  - recommendation_requests / recommendation_results : outfit requests and the outfits returned
+
+LangGraph conversation state (outfit_checkpoints, outfit_checkpoint_writes) is
+created by the MongoDB checkpointer itself.
 
 Safe to run multiple times: existing collections are kept, their validators
 are updated, and indexes are only created if missing.
@@ -130,10 +134,78 @@ CLOSET_DRAFTS_INDEXES = [
     ([("created_at", 1)], {"name": "draft_ttl", "expireAfterSeconds": int(os.getenv("DRAFT_TTL_SECONDS", 86400))}),
 ]
 
+# One document per recommend / refine call (PRD 10 "Recommendation request")
+RECOMMENDATION_REQUESTS_VALIDATOR = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["_id", "user_id", "thread_id", "turn", "kind", "message", "parsed", "created_at"],
+        "properties": {
+            "_id": {"bsonType": "string", "description": "request_id"},
+            "user_id": {"bsonType": "string"},
+            "thread_id": {"bsonType": "string", "description": "LangGraph thread / conversation"},
+            "turn": {"bsonType": "int", "minimum": 0},
+            "kind": {"enum": ["recommend", "refine"]},
+            "message": {"bsonType": "string"},
+            "input": {"bsonType": "object"},
+            "parsed": {"bsonType": "object", "description": "OutfitRequest after parse_request"},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+RECOMMENDATION_REQUESTS_INDEXES = [
+    ([("thread_id", 1), ("turn", 1)], {"name": "thread_turn"}),
+    ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
+]
+
+# The outfits returned for a request; feedback is added in Phase 4 (PRD 10 "Recommendation result")
+RECOMMENDATION_RESULTS_VALIDATOR = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["_id", "request_id", "user_id", "thread_id", "outfits", "reason_source", "created_at"],
+        "properties": {
+            "_id": {"bsonType": "string", "description": "result_id"},
+            "request_id": {"bsonType": "string"},
+            "user_id": {"bsonType": "string"},
+            "thread_id": {"bsonType": "string"},
+            "outfits": {
+                "bsonType": "array",
+                "items": {
+                    "bsonType": "object",
+                    "required": ["outfit_id", "rank", "item_ids", "score"],
+                    "properties": {
+                        "outfit_id": {"bsonType": "string"},
+                        "rank": {"bsonType": "int"},
+                        "item_ids": {"bsonType": "array", "items": {"bsonType": "string"}},
+                        "slots": {"bsonType": "object"},
+                        "score": {"bsonType": "double"},
+                        "sub_scores": {"bsonType": "object"},
+                        "summary": {"bsonType": "string"},
+                        "reasons": {"bsonType": "array", "items": {"bsonType": "string"}},
+                        "missing_slots": {"bsonType": "array", "items": {"bsonType": "string"}},
+                    },
+                },
+            },
+            "reason_source": {"enum": ["llm", "template", "none"]},
+            "note": {"bsonType": ["string", "null"]},
+            "feedback": {"bsonType": "array"},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+RECOMMENDATION_RESULTS_INDEXES = [
+    ([("request_id", 1)], {"name": "request_unique", "unique": True}),
+    ([("thread_id", 1), ("created_at", -1)], {"name": "thread_recent"}),
+    ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
+]
+
 COLLECTIONS = {
     "users": (USERS_VALIDATOR, USERS_INDEXES),
     "closet_items": (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
     "closet_drafts": (CLOSET_DRAFTS_VALIDATOR, CLOSET_DRAFTS_INDEXES),
+    "recommendation_requests": (RECOMMENDATION_REQUESTS_VALIDATOR, RECOMMENDATION_REQUESTS_INDEXES),
+    "recommendation_results": (RECOMMENDATION_RESULTS_VALIDATOR, RECOMMENDATION_RESULTS_INDEXES),
 }
 
 

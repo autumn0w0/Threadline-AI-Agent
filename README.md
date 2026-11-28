@@ -10,17 +10,18 @@ lives in the "Threadline AI — Execution Plan" doc.
 | --- | --- |
 | Digital closet (FR-01 to FR-04): upload, AI garment analysis, edit, filter, delete | Done |
 | AI foundation: LangChain models, Langfuse tracing, prompt versions | Done (Phase 1) |
-| Outfit recommendation (FR-05, FR-06) as a LangGraph flow | Next (Phase 2) |
-| Router agent + match a found item (FR-08) | Planned (Phase 3) |
+| Outfit recommendation (FR-05, FR-06) as a LangGraph flow | Done (Phase 2) |
+| Router agent + match a found item (FR-08) | Next (Phase 3) |
 | Feedback, evals, metrics (FR-07) | Planned (Phase 4) |
 | Shopping + inspiration (FR-09, FR-10) | Later (Phase 5) |
 
 ## Project structure
 
 ```text
-ai_agent/     FastAPI app and HTTP routes (/api/v1/health, /api/v1/closet)
+ai_agent/     FastAPI app and HTTP routes (/api/v1/health, /api/v1/closet, /api/v1/outfits)
+  agents/     LangGraph flows and their closet tools (outfit_graph.py)
 helper/       Settings, logger, DB clients (Mongo, Redis, Weaviate, S3), LLM layer
-pipelines/    Multi-step workflows (garment analysis, DB/collection creation)
+pipelines/    Multi-step workflows (garment analysis, outfit scoring, DB/collection creation)
 prompts/      Jinja prompt templates, versioned in Langfuse
 data/         Pydantic schemas and the garment taxonomy
 scripts/      One-off tools (e.g. sync_prompts.py)
@@ -70,11 +71,34 @@ Each service has its own compose file in `setup/`. Pass `--env-file .env` so
 Docker reads the ports and passwords from the repo-root `.env`. Without it,
 Docker looks for a `.env` file next to the compose file.
 
+> **Always use `--env-file .env`.** Without it, Docker can't see the repo-root `.env`, so
+> Mongo starts on the default port **27017** instead of `MONGODB_PORT`, and with **no
+> username or password**. Redis starts without its password too. The app then fails with
+> `ServerSelectionTimeoutError ... Connection refused`.
+>
+> To skip typing it, run this once per terminal (or add it to `~/.zshrc`):
+>
+> ```bash
+> export COMPOSE_ENV_FILES=.env
+> ```
+
 ```bash
 docker compose --env-file .env -f setup/mongo/docker-compose.yml up -d
 docker compose --env-file .env -f setup/redis/docker-compose.yml up -d
 docker compose --env-file .env -f setup/weaviate/docker-compose.yml up -d
-docker ps        # threadline-mongo, threadline-redis, threadline-weaviate should be "Up"
+docker ps --format "table {{.Names}}\t{{.Ports}}"
+# threadline-mongo must show 0.0.0.0:<MONGODB_PORT>->27017 (e.g. 27018->27017)
+```
+
+**Started them without `--env-file` by mistake?** Remove and start them again
+(`-v` wipes Mongo's data so the user from `.env` gets created):
+
+```bash
+docker compose -f setup/mongo/docker-compose.yml down -v
+docker compose -f setup/redis/docker-compose.yml down
+docker compose -f setup/weaviate/docker-compose.yml down
+# then run the three "up -d" commands above, with --env-file .env
+python pipelines/db_creation.py
 ```
 
 | Service | Container | Host port |
@@ -94,8 +118,8 @@ docker ps        # threadline-mongo, threadline-redis, threadline-weaviate shoul
 python pipelines/db_creation.py
 ```
 
-This creates `users`, `closet_items` and `closet_drafts` with validation rules and
-indexes. `closet_drafts` gets a TTL index, so drafts expire on their own. It is safe to
+This creates `users`, `closet_items`, `closet_drafts`, `recommendation_requests` and
+`recommendation_results` with validation rules and indexes. `closet_drafts` gets a TTL index, so drafts expire on their own. It is safe to
 re-run: existing collections keep their data, and only validators and missing indexes are updated.
 
 ### 6. Check S3 (optional)
@@ -134,6 +158,37 @@ docker compose --env-file .env -f setup/mongo/docker-compose.yml down -v    # st
 ```
 
 (Same for `redis` and `weaviate`.)
+
+## Outfit recommendations (Phase 2)
+
+```text
+parse_request -> fetch_closet -> score -> stylist -> grounding_check -> done
+                                             ^              |
+                                             +--- retry ----+   once, then template reasons
+```
+
+- `pipelines/outfit_scoring.py` picks the outfits with plain rules (eligibility, slots,
+  colour / formality / pattern / style sub-scores, swaps). No LLM, so results are repeatable.
+- The LLM only parses the request (`prompts/outfits/parse_request.jinja`) and writes
+  the reasons (`prompts/outfits/stylist.jinja`). `grounding_check` rejects any item ID
+  that is not in that outfit or not owned by the user, and any comment on the body.
+- If the parser fails, a keyword fallback reads the dress code, season and "cold/rain".
+  If the stylist fails twice, the user gets template reasons built from the sub-scores.
+- Conversation state is saved per `thread_id` by the LangGraph MongoDB checkpointer
+  (`outfit_checkpoints`, `outfit_checkpoint_writes`), so refine continues the last answer.
+
+```bash
+# new conversation
+curl -X POST localhost:8000/api/v1/outfits/recommend -H "X-User-Id: user_1" \
+  -H "Content-Type: application/json" -d '{"message": "Dinner with friends, smart casual"}'
+
+# follow-up on the same thread
+curl -X POST localhost:8000/api/v1/outfits/<thread_id>/refine -H "X-User-Id: user_1" \
+  -H "Content-Type: application/json" -d '{"message": "swap the shoes"}'
+```
+
+After pulling Phase 2, re-run `python pipelines/db_creation.py` (new collections) and
+`python -m scripts.sync_prompts` (new prompts).
 
 ## Tests
 
