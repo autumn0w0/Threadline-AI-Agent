@@ -27,6 +27,8 @@ data/         Pydantic schemas and the garment taxonomy
 scripts/      One-off tools (e.g. sync_prompts.py)
 setup/        docker-compose files for Mongo, Redis, Weaviate; Langfuse guide
 test/         pytest suite (Mongo, S3 and LLMs are mocked)
+web/          Next.js mobile web app (see web/README.md)
+ui/           Streamlit test UI for developers
 ```
 
 ## Setup from scratch
