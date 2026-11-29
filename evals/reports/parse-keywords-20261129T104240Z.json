@@ -1,0 +1,1745 @@
+{
+ "suite": "parse",
+ "mode": "keywords",
+ "run_at": "20261129T104240Z",
+ "model": "gemini-3.5-flash-lite",
+ "metrics": {
+  "rows": 50,
+  "exact": 5,
+  "exact_rate": 0.1,
+  "field_accuracy": 0.192,
+  "rows_with_invented_fields": 1,
+  "errors": 0,
+  "per_field": {
+   "occasion": {
+    "n": 38,
+    "correct": 0
+   },
+   "formality": {
+    "n": 27,
+    "correct": 7
+   },
+   "season": {
+    "n": 13,
+    "correct": 6
+   },
+   "weather": {
+    "n": 3,
+    "correct": 0
+   },
+   "needs_outerwear": {
+    "n": 8,
+    "correct": 7
+   },
+   "avoid_colors": {
+    "n": 4,
+    "correct": 0
+   },
+   "preferred_colors": {
+    "n": 5,
+    "correct": 0
+   },
+   "style_preferences": {
+    "n": 6,
+    "correct": 0
+   }
+  },
+  "llm_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "estimated_cost_usd": 0.0
+ },
+ "failures": [
+  {
+   "message": "What should I wear to a wedding?",
+   "expected": {
+    "occasion": "wedding",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Dinner with friends on Friday, smart casual",
+   "expected": {
+    "occasion": "dinner with friends",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "smart casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "job interview at a bank tomorrow",
+   "expected": {
+    "occasion": "job interview",
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "job interview at a tech startup",
+   "expected": {
+    "occasion": "job interview",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "beach day in July",
+   "expected": {
+    "occasion": "beach day",
+    "season": "summer",
+    "formality": "casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "going to the gym",
+   "expected": {
+    "occasion": "gym",
+    "formality": "athletic"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "lazy Sunday at home",
+   "expected": {
+    "formality": "lounge"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "black tie gala",
+   "expected": {
+    "occasion": "gala",
+    "formality": "formal"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "office meeting, it's cold and rainy",
+   "expected": {
+    "occasion": "office meeting",
+    "formality": "business",
+    "weather": "cold and rainy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "formality": "business",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "first date, nothing too formal",
+   "expected": {
+    "occasion": "first date",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "brunch, no black please",
+   "expected": {
+    "occasion": "brunch",
+    "avoid_colors": [
+     "black"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I want to wear something green to the party",
+   "expected": {
+    "occasion": "party",
+    "preferred_colors": [
+     "green"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "minimalist look for an art gallery opening",
+   "expected": {
+    "occasion": "art gallery opening",
+    "style_preferences": [
+     "minimalist"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "streetwear vibe for a concert",
+   "expected": {
+    "occasion": "concert",
+    "style_preferences": [
+     "streetwear"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "classic preppy outfit for a garden party in spring",
+   "expected": {
+    "occasion": "garden party",
+    "season": "spring",
+    "style_preferences": [
+     "classic",
+     "preppy"
+    ]
+   },
+   "got": {
+    "season": "spring"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "autumn walk in the park, windy",
+   "expected": {
+    "season": "autumn",
+    "weather": "windy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "season": "autumn",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "season": true,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "fall wedding",
+   "expected": {
+    "occasion": "wedding",
+    "season": "autumn",
+    "formality": "formal"
+   },
+   "got": {
+    "season": "autumn"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "hiking trip, might rain",
+   "expected": {
+    "occasion": "hiking",
+    "formality": "athletic",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I need a jacket for a night out",
+   "expected": {
+    "occasion": "night out",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "casual coffee with a friend, avoid red and orange",
+   "expected": {
+    "occasion": "coffee with a friend",
+    "formality": "casual",
+    "avoid_colors": [
+     "red",
+     "orange"
+    ]
+   },
+   "got": {
+    "formality": "casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "navy and white for a sailing trip",
+   "expected": {
+    "occasion": "sailing trip",
+    "preferred_colors": [
+     "navy",
+     "white"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "funeral",
+   "expected": {
+    "occasion": "funeral",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "business casual for a client lunch",
+   "expected": {
+    "occasion": "client lunch",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "smart casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "conference keynote, I'm the speaker",
+   "expected": {
+    "occasion": "conference",
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "long flight, want to be comfy",
+   "expected": {
+    "occasion": "flight",
+    "formality": "lounge"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "yoga class",
+   "expected": {
+    "occasion": "yoga class",
+    "formality": "athletic"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "ski trip in December",
+   "expected": {
+    "occasion": "ski trip",
+    "season": "winter",
+    "needs_outerwear": true
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "needs_outerwear": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "it's 35 degrees, what should I wear to the market",
+   "expected": {
+    "occasion": "market",
+    "season": "summer"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "graduation ceremony in May",
+   "expected": {
+    "occasion": "graduation",
+    "season": "spring",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "bohemian outfit for a summer festival",
+   "expected": {
+    "occasion": "festival",
+    "season": "summer",
+    "style_preferences": [
+     "bohemian"
+    ]
+   },
+   "got": {
+    "season": "summer"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "edgy look, all black, for a gig",
+   "expected": {
+    "occasion": "gig",
+    "style_preferences": [
+     "edgy"
+    ],
+    "preferred_colors": [
+     "black"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "romantic dinner, something in burgundy",
+   "expected": {
+    "occasion": "romantic dinner",
+    "preferred_colors": [
+     "burgundy"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "nothing grey or beige, I want colour",
+   "expected": {
+    "avoid_colors": [
+     "grey",
+     "beige"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Christmas party at work",
+   "expected": {
+    "occasion": "christmas party",
+    "season": "winter"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I want to look slimmer at the reunion",
+   "expected": {
+    "occasion": "reunion"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "outfit for a 40 year old woman at a christening",
+   "expected": {
+    "occasion": "christening",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "\u00bfQu\u00e9 me pongo para una boda en verano?",
+   "expected": {
+    "occasion": "boda",
+    "season": "summer",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Was soll ich zum Vorstellungsgespr\u00e4ch anziehen?",
+   "expected": {
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Tenue d\u00e9contract\u00e9e pour le week-end",
+   "expected": {
+    "formality": "casual"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "wedding guest but it's a beach wedding",
+   "expected": {
+    "occasion": "beach wedding",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "light blue shirt kind of day, spring",
+   "expected": {
+    "season": "spring",
+    "preferred_colors": [
+     "light blue"
+    ]
+   },
+   "got": {
+    "season": "spring"
+   },
+   "fields": {
+    "season": true,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "sporty outfit for a picnic",
+   "expected": {
+    "occasion": "picnic",
+    "style_preferences": [
+     "sporty"
+    ]
+   },
+   "got": {
+    "formality": "athletic"
+   },
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [
+    "formality"
+   ],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I hate teal and purple, dinner party tonight",
+   "expected": {
+    "occasion": "dinner party",
+    "avoid_colors": [
+     "teal",
+     "purple"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "formal-ish dinner with my in-laws",
+   "expected": {
+    "occasion": "dinner with in-laws",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "snowy day errands",
+   "expected": {
+    "season": "winter",
+    "weather": "snowy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "season": false,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  }
+ ],
+ "results": [
+  {
+   "message": "What should I wear to a wedding?",
+   "expected": {
+    "occasion": "wedding",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Dinner with friends on Friday, smart casual",
+   "expected": {
+    "occasion": "dinner with friends",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "smart casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "job interview at a bank tomorrow",
+   "expected": {
+    "occasion": "job interview",
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "job interview at a tech startup",
+   "expected": {
+    "occasion": "job interview",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "beach day in July",
+   "expected": {
+    "occasion": "beach day",
+    "season": "summer",
+    "formality": "casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "going to the gym",
+   "expected": {
+    "occasion": "gym",
+    "formality": "athletic"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "lazy Sunday at home",
+   "expected": {
+    "formality": "lounge"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "black tie gala",
+   "expected": {
+    "occasion": "gala",
+    "formality": "formal"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "office meeting, it's cold and rainy",
+   "expected": {
+    "occasion": "office meeting",
+    "formality": "business",
+    "weather": "cold and rainy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "formality": "business",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "something for the office in winter",
+   "expected": {
+    "formality": "business",
+    "season": "winter",
+    "needs_outerwear": true
+   },
+   "got": {
+    "formality": "business",
+    "season": "winter",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "formality": true,
+    "season": true,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "message": "first date, nothing too formal",
+   "expected": {
+    "occasion": "first date",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "brunch, no black please",
+   "expected": {
+    "occasion": "brunch",
+    "avoid_colors": [
+     "black"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I want to wear something green to the party",
+   "expected": {
+    "occasion": "party",
+    "preferred_colors": [
+     "green"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "minimalist look for an art gallery opening",
+   "expected": {
+    "occasion": "art gallery opening",
+    "style_preferences": [
+     "minimalist"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "streetwear vibe for a concert",
+   "expected": {
+    "occasion": "concert",
+    "style_preferences": [
+     "streetwear"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "classic preppy outfit for a garden party in spring",
+   "expected": {
+    "occasion": "garden party",
+    "season": "spring",
+    "style_preferences": [
+     "classic",
+     "preppy"
+    ]
+   },
+   "got": {
+    "season": "spring"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "autumn walk in the park, windy",
+   "expected": {
+    "season": "autumn",
+    "weather": "windy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "season": "autumn",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "season": true,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "fall wedding",
+   "expected": {
+    "occasion": "wedding",
+    "season": "autumn",
+    "formality": "formal"
+   },
+   "got": {
+    "season": "autumn"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "hiking trip, might rain",
+   "expected": {
+    "occasion": "hiking",
+    "formality": "athletic",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I need a jacket for a night out",
+   "expected": {
+    "occasion": "night out",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "occasion": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "casual coffee with a friend, avoid red and orange",
+   "expected": {
+    "occasion": "coffee with a friend",
+    "formality": "casual",
+    "avoid_colors": [
+     "red",
+     "orange"
+    ]
+   },
+   "got": {
+    "formality": "casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "navy and white for a sailing trip",
+   "expected": {
+    "occasion": "sailing trip",
+    "preferred_colors": [
+     "navy",
+     "white"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "funeral",
+   "expected": {
+    "occasion": "funeral",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "business casual for a client lunch",
+   "expected": {
+    "occasion": "client lunch",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "smart casual"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "conference keynote, I'm the speaker",
+   "expected": {
+    "occasion": "conference",
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "long flight, want to be comfy",
+   "expected": {
+    "occasion": "flight",
+    "formality": "lounge"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "yoga class",
+   "expected": {
+    "occasion": "yoga class",
+    "formality": "athletic"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "ski trip in December",
+   "expected": {
+    "occasion": "ski trip",
+    "season": "winter",
+    "needs_outerwear": true
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "needs_outerwear": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "it's 35 degrees, what should I wear to the market",
+   "expected": {
+    "occasion": "market",
+    "season": "summer"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "graduation ceremony in May",
+   "expected": {
+    "occasion": "graduation",
+    "season": "spring",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "bohemian outfit for a summer festival",
+   "expected": {
+    "occasion": "festival",
+    "season": "summer",
+    "style_preferences": [
+     "bohemian"
+    ]
+   },
+   "got": {
+    "season": "summer"
+   },
+   "fields": {
+    "occasion": false,
+    "season": true,
+    "style_preferences": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "edgy look, all black, for a gig",
+   "expected": {
+    "occasion": "gig",
+    "style_preferences": [
+     "edgy"
+    ],
+    "preferred_colors": [
+     "black"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "style_preferences": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "romantic dinner, something in burgundy",
+   "expected": {
+    "occasion": "romantic dinner",
+    "preferred_colors": [
+     "burgundy"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "nothing grey or beige, I want colour",
+   "expected": {
+    "avoid_colors": [
+     "grey",
+     "beige"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Christmas party at work",
+   "expected": {
+    "occasion": "christmas party",
+    "season": "winter"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "What should I wear?",
+   "expected": {},
+   "got": {},
+   "fields": {},
+   "invented": [],
+   "error": null,
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "message": "help",
+   "expected": {},
+   "got": {},
+   "fields": {},
+   "invented": [],
+   "error": null,
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "message": "something nice",
+   "expected": {},
+   "got": {},
+   "fields": {},
+   "invented": [],
+   "error": null,
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "message": "I want to look slimmer at the reunion",
+   "expected": {
+    "occasion": "reunion"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "outfit for a 40 year old woman at a christening",
+   "expected": {
+    "occasion": "christening",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "\u00bfQu\u00e9 me pongo para una boda en verano?",
+   "expected": {
+    "occasion": "boda",
+    "season": "summer",
+    "formality": "formal"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "season": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Was soll ich zum Vorstellungsgespr\u00e4ch anziehen?",
+   "expected": {
+    "formality": "business"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "Tenue d\u00e9contract\u00e9e pour le week-end",
+   "expected": {
+    "formality": "casual"
+   },
+   "got": {},
+   "fields": {
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "wedding guest but it's a beach wedding",
+   "expected": {
+    "occasion": "beach wedding",
+    "formality": "smart casual"
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "rainy commute then office",
+   "expected": {
+    "formality": "business",
+    "needs_outerwear": true
+   },
+   "got": {
+    "formality": "business",
+    "needs_outerwear": true
+   },
+   "fields": {
+    "formality": true,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": true,
+   "ms": 0
+  },
+  {
+   "message": "light blue shirt kind of day, spring",
+   "expected": {
+    "season": "spring",
+    "preferred_colors": [
+     "light blue"
+    ]
+   },
+   "got": {
+    "season": "spring"
+   },
+   "fields": {
+    "season": true,
+    "preferred_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "sporty outfit for a picnic",
+   "expected": {
+    "occasion": "picnic",
+    "style_preferences": [
+     "sporty"
+    ]
+   },
+   "got": {
+    "formality": "athletic"
+   },
+   "fields": {
+    "occasion": false,
+    "style_preferences": false
+   },
+   "invented": [
+    "formality"
+   ],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "I hate teal and purple, dinner party tonight",
+   "expected": {
+    "occasion": "dinner party",
+    "avoid_colors": [
+     "teal",
+     "purple"
+    ]
+   },
+   "got": {},
+   "fields": {
+    "occasion": false,
+    "avoid_colors": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "formal-ish dinner with my in-laws",
+   "expected": {
+    "occasion": "dinner with in-laws",
+    "formality": "smart casual"
+   },
+   "got": {
+    "formality": "formal"
+   },
+   "fields": {
+    "occasion": false,
+    "formality": false
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  },
+  {
+   "message": "snowy day errands",
+   "expected": {
+    "season": "winter",
+    "weather": "snowy",
+    "needs_outerwear": true
+   },
+   "got": {
+    "needs_outerwear": true
+   },
+   "fields": {
+    "season": false,
+    "weather": false,
+    "needs_outerwear": true
+   },
+   "invented": [],
+   "error": null,
+   "ok": false,
+   "ms": 0
+  }
+ ]
+}

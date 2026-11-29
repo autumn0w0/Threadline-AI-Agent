@@ -4,6 +4,11 @@ S3 helper for closet images.
 Images are private. The app never stores full URLs in MongoDB - it stores the
 object key (image_ref), e.g. "closet/user_123/item_456.jpg", and asks this
 module for short-lived presigned URLs when it needs to upload or show a photo.
+
+Two prefixes:
+  closet/{user_id}/{itm_...}.{ext}   closet photos, kept until the user deletes the item
+  found/{user_id}/{fnd_...}.{ext}    photos of items the user found (FR-08); an S3 lifecycle
+                                     rule deletes them after 31 days (setup/s3/)
 """
 import os
 import re
@@ -51,14 +56,26 @@ def get_s3_client():
 # ---------------------------------------------------------------------------
 # Keys
 # ---------------------------------------------------------------------------
-def build_image_key(user_id: str, item_id: str, content_type: str) -> str:
-    """closet/{user_id}/{item_id}.{ext} - this is what goes in image_ref."""
+CLOSET_PREFIX = "closet"
+FOUND_PREFIX = "found"
+_PREFIXES = (CLOSET_PREFIX, FOUND_PREFIX)
+
+
+def build_image_key(user_id: str, item_id: str, content_type: str, prefix: str = CLOSET_PREFIX) -> str:
+    """{prefix}/{user_id}/{item_id}.{ext} - this is what goes in image_ref."""
+    if prefix not in _PREFIXES:
+        raise ValueError(f"Invalid prefix: {prefix!r}")
     for label, value in (("user_id", user_id), ("item_id", item_id)):
         if not _ID_PATTERN.match(value or ""):
             raise ValueError(f"Invalid {label}: {value!r}")
     if content_type not in ALLOWED_CONTENT_TYPES:
         raise ValueError(f"Unsupported image type: {content_type}")
-    return f"closet/{user_id}/{item_id}.{ALLOWED_CONTENT_TYPES[content_type]}"
+    return f"{prefix}/{user_id}/{item_id}.{ALLOWED_CONTENT_TYPES[content_type]}"
+
+
+def build_found_key(user_id: str, found_item_id: str, content_type: str) -> str:
+    """found/{user_id}/{found_item_id}.{ext}: expires through the bucket's lifecycle rule."""
+    return build_image_key(user_id, found_item_id, content_type, prefix=FOUND_PREFIX)
 
 
 # ---------------------------------------------------------------------------
@@ -122,26 +139,40 @@ def delete_image(key: str) -> None:
     logger.info(f"Deleted s3://{S3_BUCKET_NAME}/{key}")
 
 
+def copy_image(src_key: str, dst_key: str) -> str:
+    """Server-side copy inside the bucket (e.g. a found photo saved to the closet). Returns dst_key."""
+    get_s3_client().copy_object(Bucket=S3_BUCKET_NAME, Key=dst_key,
+                                CopySource={"Bucket": S3_BUCKET_NAME, "Key": src_key})
+    logger.info(f"Copied s3://{S3_BUCKET_NAME}/{src_key} -> {dst_key}")
+    return dst_key
+
+
 def delete_user_images(user_id: str) -> int:
-    """Delete every image under closet/{user_id}/ (account deletion). Returns count."""
+    """Delete every image under closet/{user_id}/ and found/{user_id}/ (account deletion). Returns count."""
     if not _ID_PATTERN.match(user_id or ""):
         raise ValueError(f"Invalid user_id: {user_id!r}")
     client = get_s3_client()
     paginator = client.get_paginator("list_objects_v2")
     deleted = 0
-    for page in paginator.paginate(Bucket=S3_BUCKET_NAME, Prefix=f"closet/{user_id}/"):
-        objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-        if objects:
-            client.delete_objects(Bucket=S3_BUCKET_NAME, Delete={"Objects": objects})
-            deleted += len(objects)
+    for prefix in _PREFIXES:
+        for page in paginator.paginate(Bucket=S3_BUCKET_NAME, Prefix=f"{prefix}/{user_id}/"):
+            objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+            if objects:
+                client.delete_objects(Bucket=S3_BUCKET_NAME, Delete={"Objects": objects})
+                deleted += len(objects)
     logger.info(f"Deleted {deleted} image(s) for user {user_id}")
     return deleted
 
 
-def image_ref_belongs_to(image_ref: str, user_id: str, item_id: str) -> bool:
-    """True if image_ref is exactly closet/{user_id}/{item_id}.{allowed ext}."""
+def image_ref_belongs_to(image_ref: str, user_id: str, item_id: str, prefix: str = CLOSET_PREFIX) -> bool:
+    """True if image_ref is exactly {prefix}/{user_id}/{item_id}.{allowed ext}."""
     base, _, ext = (image_ref or "").rpartition(".")
-    return base == f"closet/{user_id}/{item_id}" and ext in ALLOWED_CONTENT_TYPES.values()
+    return base == f"{prefix}/{user_id}/{item_id}" and ext in ALLOWED_CONTENT_TYPES.values()
+
+
+def found_ref_belongs_to(image_ref: str, user_id: str, found_item_id: str) -> bool:
+    """True if image_ref is exactly found/{user_id}/{found_item_id}.{allowed ext}."""
+    return image_ref_belongs_to(image_ref, user_id, found_item_id, prefix=FOUND_PREFIX)
 
 
 def content_type_for_key(key: str) -> str:

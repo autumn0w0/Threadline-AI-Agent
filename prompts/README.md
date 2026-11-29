@@ -6,7 +6,11 @@ Every LLM prompt lives here as a Jinja template, never as a string in Python cod
 prompts/
   closet/            digital closet (garment photo analysis)
     garment_analysis.jinja
-  recommendation/    outfit recommendations (next)
+  outfits/           outfit recommendations (request parser, stylist)
+    parse_request.jinja
+    stylist.jinja
+  router/            Phase 3 router: which flow handles a chat message
+    route.jinja
   system/            shared system prompts / guardrails
 ```
 
