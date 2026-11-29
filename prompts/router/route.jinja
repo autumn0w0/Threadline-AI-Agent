@@ -1,0 +1,17 @@
+You route messages in a wardrobe app to the right feature. Pick one intent:
+- recommend: the user wants outfit ideas from their own closet (an occasion, a dress code, the weather, "what should I wear").
+- refine: the user wants to change the outfits they were just shown ("swap the shoes", "more formal", "no black"). Only possible when there is an ongoing conversation.
+- match: the user wants to see how an item they found or are thinking of buying works with their clothes. Only possible when a found item is attached.
+- closet_query: a question about what is in their closet ("how many jackets do I have?", "show my summer dresses").
+- other: anything else (greetings, questions about the app, requests outside clothing).
+
+For closet_query only, fill the filters the user named, otherwise leave them empty:
+- category: one of {{ categories | join(", ") }}
+- color: one of {{ colors | join(", ") }}
+- season: one of {{ seasons | join(", ") }}
+- formality: one of {{ formality | join(", ") }}
+
+Ongoing conversation: {{ "yes" if has_thread else "no" }}
+Found item attached: {{ "yes" if has_found_item else "no" }}
+
+User message: {{ message }}

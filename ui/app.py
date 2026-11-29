@@ -17,6 +17,7 @@ pages = [
     st.Page("views/status.py", title="Status", icon=":material/monitor_heart:", default=True),
     st.Page("views/closet.py", title="Closet", icon=":material/checkroom:"),
     st.Page("views/outfits.py", title="Outfits", icon=":material/style:"),
+    st.Page("views/match_chat.py", title="Match & chat", icon=":material/forum:"),
     st.Page("views/scoring.py", title="Scoring sandbox", icon=":material/tune:"),
     st.Page("views/dev_tools.py", title="Dev tools", icon=":material/build:"),
 ]

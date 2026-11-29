@@ -6,7 +6,7 @@ Outfit recommendation graph (FR-05, FR-06).
                           +-> END       +-> END  +--- retry ----+   (once; then template reasons)
 
 - parse_request   LLM: free text (+ previous turn) -> OutfitRequest
-- fetch_closet    the user's own items from Mongo
+- fetch_closet    the user's own items from Mongo (+ the found item on a match, FR-08)
 - score           pipelines/outfit_scoring.py, no LLM: top N + swaps
 - stylist         LLM: a short reason per outfit, citing item IDs only
 - grounding_check every ID must be a real item the user owns and belong to that
@@ -41,7 +41,7 @@ PARSE_PROMPT = "outfits/parse_request.jinja"
 STYLIST_PROMPT = "outfits/stylist.jinja"
 MAX_STYLIST_ATTEMPTS = 2   # first try + one retry
 
-ITEM_ID_PATTERN = re.compile(r"\bitm_[A-Za-z0-9_-]+")
+ITEM_ID_PATTERN = re.compile(r"\b(?:itm|fnd)_[A-Za-z0-9_-]+")   # closet items and found items
 # Garment-only language (PRD 11): no comments on the wearer's body
 BODY_TERMS = re.compile(
     r"\b(flatter\w*|slimming|thinner|figure|body[- ]?(type|shape)|curves?|curvy|weight|"
@@ -73,6 +73,10 @@ def _db(config: RunnableConfig):
 
 def _items_by_id(state: OutfitState) -> dict[str, dict]:
     return {it["item_id"]: it for it in state.get("candidates") or []}
+
+
+def _found_id(state: OutfitState) -> str | None:
+    return (state.get("found_item") or {}).get("item_id")
 
 
 def _outfit_view(outfit: dict, by_id: dict[str, dict]) -> dict:
@@ -157,11 +161,16 @@ def fetch_closet(state: OutfitState, config: RunnableConfig) -> dict:
     # IDs from the parser must be the user's own items; anything else is dropped
     request["keep_item_ids"] = [i for i in request.get("keep_item_ids") or [] if i in owned]
     request["exclude_item_ids"] = [i for i in request.get("exclude_item_ids") or [] if i in owned]
-    update: dict[str, Any] = {"candidates": items, "request": request}
+    found = state.get("found_item")
     if not items:
-        note = "Your closet is empty. Add a few items and I can put outfits together."
-        update.update(outfits=[], note=note, messages=[AIMessage(content=note)])
-    return update
+        note = ("Your closet is empty. Add a few items and I can show what goes with this piece."
+                if found else "Your closet is empty. Add a few items and I can put outfits together.")
+        return {"candidates": [], "request": request, "outfits": [], "note": note,
+                "messages": [AIMessage(content=note)]}
+    if found:  # FR-08: the found item joins the candidates and every outfit is built around it
+        items = [found, *items]
+        request["keep_item_ids"] = [found["item_id"], *request["keep_item_ids"]]
+    return {"candidates": items, "request": request}
 
 
 def score(state: OutfitState, config: RunnableConfig) -> dict:
@@ -182,6 +191,7 @@ def stylist(state: OutfitState, config: RunnableConfig) -> dict:
         request=json.dumps({k: v for k, v in state["request"].items() if v}),
         outfits=[_outfit_view(o, by_id) for o in state["outfits"]],
         grounding_errors=state.get("grounding_errors") or [],
+        found_item_id=_found_id(state),
     )
     try:
         out = _chain(prompt, get_llm(structured=StylistOutput, temperature=0.4)).invoke({}, config=config)
@@ -265,6 +275,8 @@ def grounding_check(state: OutfitState, config: RunnableConfig) -> dict:
     # Re-check ownership in the database: items may have been deleted since fetch
     all_ids = [i for o in outfits for i in o["items"].values()]
     owned = {it["item_id"] for it in tools.get_items(_db(config), state["user_id"], all_ids)}
+    if _found_id(state):  # the found item is not in the closet but is allowed in this thread
+        owned.add(_found_id(state))
     kept = [dict(o) for o in outfits if set(o["items"].values()) <= owned]
     if len(kept) < len(outfits):
         logger.warning(f"Dropped {len(outfits) - len(kept)} outfit(s) with items the user no longer owns")
@@ -330,8 +342,12 @@ def thread_config(thread_id: str, db, user_id: str, *, refine: bool) -> Runnable
 
 
 def run_outfit_graph(graph, *, db, user_id: str, thread_id: str, message: str,
-                     limit: int | None = None, refine: bool = False) -> OutfitState:
-    """Run one turn. On refine, the previous state for thread_id is loaded by the checkpointer."""
+                     limit: int | None = None, refine: bool = False,
+                     found_item: dict | None = None) -> OutfitState:
+    """
+    Run one turn. On refine, the previous state for thread_id is loaded by the checkpointer
+    (including any found item). found_item (compact item dict, ID fnd_...) starts a match thread.
+    """
     config = thread_config(thread_id, db, user_id, refine=refine)
     previous = graph.get_state(config).values if refine else {}
     turn = (previous.get("turn", 0) + 1) if previous else 0
@@ -339,4 +355,8 @@ def run_outfit_graph(graph, *, db, user_id: str, thread_id: str, message: str,
         "messages": [HumanMessage(content=message)], "message": message, "user_id": user_id, "turn": turn,
         "limit": limit or previous.get("limit") or 3,
     }
+    if found_item is not None:
+        inputs["found_item"] = found_item
+    elif not refine:
+        inputs["found_item"] = None   # a new thread never inherits a found item
     return graph.invoke(inputs, config=config)

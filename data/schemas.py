@@ -235,6 +235,7 @@ class OutfitItemOut(BaseModel):
     name: str | None = None
     colors: list[str] = Field(default_factory=list)
     image_url: str | None = None
+    owned: bool = True          # False for the found item in a match (FR-08)
 
 
 class SwapOption(BaseModel):
@@ -263,3 +264,58 @@ class RecommendationOut(BaseModel):
     outfits: list[OutfitOut]
     reason_source: Literal["llm", "template", "none"]
     note: str | None = None
+    found_item_id: str | None = None   # set on match threads (FR-08)
+
+
+# ---------------------------------------------------------------------------
+# Match an item the user found (FR-08, PRD 6.3)
+# ---------------------------------------------------------------------------
+class FoundItemOut(BaseModel):
+    """An item the user is considering. Not part of the closet; kept so a match thread can be refined."""
+    found_item_id: str
+    image_ref: str
+    image_url: str | None = None
+    status: Literal["draft", "confirmed"]
+    suggestion: GarmentSuggestion | None = None      # what the AI saw (draft)
+    category: str | None = None                      # confirmed by the user
+    type: str | None = None
+    name: str | None = None
+    attributes: ItemAttributes = Field(default_factory=ItemAttributes)
+    created_at: datetime
+
+
+class MatchRequest(_ItemFields):
+    """The user's confirmed details for the found item, plus what they want to wear it for."""
+    category: Category
+    type: str = Field(min_length=1, max_length=60)
+    name: str | None = Field(default=None, max_length=120)
+    attributes: ItemAttributes = Field(default_factory=ItemAttributes)
+    message: str | None = Field(default=None, max_length=1000, examples=["Would this work for the office?"])
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+# ---------------------------------------------------------------------------
+# Chat: one entry point, the router picks the flow (Phase 3)
+# ---------------------------------------------------------------------------
+Intent = Literal["recommend", "refine", "match", "closet_query", "other"]
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    thread_id: str | None = None         # continue an outfit / match conversation
+    found_item_id: str | None = None     # a confirmed found item to match against the closet
+    limit: int | None = Field(default=None, ge=1, le=5)
+
+
+class ClosetAnswer(BaseModel):
+    text: str
+    total: int
+    items: list[OutfitItemOut] = Field(default_factory=list)
+
+
+class ChatResponse(BaseModel):
+    intent: Intent
+    route_source: Literal["llm", "rules"]
+    text: str                                   # what to show in the chat bubble
+    recommendation: RecommendationOut | None = None
+    closet: ClosetAnswer | None = None
