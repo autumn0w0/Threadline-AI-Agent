@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from data.taxonomy import (
-    Category, normalize_category, normalize_colors, normalize_formality,
+    Category, normalize_category, normalize_color, normalize_colors, normalize_formality,
     normalize_labels, normalize_pattern, normalize_seasons,
 )
 
@@ -324,3 +324,92 @@ class ChatResponse(BaseModel):
     text: str                                   # what to show in the chat bubble
     recommendation: RecommendationOut | None = None
     closet: ClosetAnswer | None = None
+
+
+# ---------------------------------------------------------------------------
+# Feedback on a recommendation (FR-07, Phase 4)
+# ---------------------------------------------------------------------------
+FeedbackAction = Literal["like", "dislike", "save", "wear", "skip", "swap"]
+
+
+class FeedbackRequest(BaseModel):
+    """One user action on one outfit of a result. slot / item_id narrow it to a piece.
+
+    swap: the user picked item_id (an item they own) for slot instead of the suggested piece.
+    """
+    outfit_id: str = Field(min_length=1, max_length=64)
+    action: FeedbackAction
+    slot: str | None = Field(default=None, min_length=1, max_length=32)
+    item_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _swap_needs_target(self):
+        if self.action == "swap" and not (self.slot and self.item_id):
+            raise ValueError("swap needs both slot and item_id")
+        return self
+
+
+class FeedbackOut(BaseModel):
+    feedback_id: str
+    result_id: str
+    outfit_id: str
+    action: FeedbackAction
+    slot: str | None = None
+    item_id: str | None = None
+    created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# User preferences (PRD 10 "User preferences"); every field is optional
+# ---------------------------------------------------------------------------
+Level = Literal["low", "medium", "high"]
+TrendAppetite = Literal["classic", "balanced", "trend_forward"]
+
+
+def _strict_colors(values):
+    """Normalise colours with the taxonomy; unknown words are an error, not silently dropped."""
+    values = values or []
+    if not isinstance(values, list):
+        raise ValueError("must be a list of colours")
+    unknown = [v for v in values if not isinstance(v, str) or normalize_color(v) is None]
+    if unknown:
+        raise ValueError(f"unknown colours: {unknown}")
+    return normalize_colors(values)
+
+
+class Preferences(BaseModel):
+    preferred_colors: list[str] = Field(default_factory=list, max_length=20)
+    avoid_colors: list[str] = Field(default_factory=list, max_length=20)
+    preferred_styles: list[str] = Field(default_factory=list, max_length=20)
+    avoid_styles: list[str] = Field(default_factory=list, max_length=20)
+    comfort: Level | None = None           # how much comfort outweighs looks
+    modesty: Level | None = None           # how much coverage the user wants
+    trend_appetite: TrendAppetite | None = None
+    locale: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$", examples=["en-GB"])
+
+    @field_validator("preferred_colors", "avoid_colors", mode="before")
+    @classmethod
+    def _colors(cls, v):
+        return _strict_colors(v)
+
+    @field_validator("preferred_styles", "avoid_styles", mode="before")
+    @classmethod
+    def _styles(cls, v):
+        if v is None:
+            return []
+        if not isinstance(v, list) or not all(isinstance(s, str) and len(s) <= 40 for s in v):
+            raise ValueError("must be a list of style labels (max 40 characters each)")
+        return normalize_labels(v)
+
+    @model_validator(mode="after")
+    def _no_overlap(self):
+        for kind, pref, avoid in (("colours", self.preferred_colors, self.avoid_colors),
+                                  ("styles", self.preferred_styles, self.avoid_styles)):
+            both = sorted(set(pref) & set(avoid))
+            if both:
+                raise ValueError(f"{kind} both preferred and avoided: {both}")
+        return self
+
+
+class PreferencesOut(Preferences):
+    updated_at: datetime | None = None
