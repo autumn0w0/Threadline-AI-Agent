@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ai_agent.agents import tools
 from ai_agent.agents.state import OutfitState
 from data.schemas import OutfitRequest
+from pipelines.outfit_scoring import SLOT_NOUNS
 from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASONS, SEASON_ALIASES
 from helper.llm.models import get_llm
 from helper.llm.prompts import load_prompt
@@ -148,9 +149,12 @@ def parse_request(state: OutfitState, config: RunnableConfig) -> dict:
         errors.append(f"parse_request failed: {type(e).__name__}")
         parsed = OutfitRequest(**previous) if previous else keyword_request(state["message"])
 
+    # exclusions added this turn; older ones may be released if a slot runs out (see score)
+    before = set((previous or {}).get("exclude_item_ids") or [])
+    new_excludes = [i for i in parsed.exclude_item_ids if i not in before]
     # reset per-turn fields (the checkpointer keeps the previous turn's values)
     return {
-        "request": parsed.model_dump(),
+        "request": parsed.model_dump(), "new_exclude_item_ids": new_excludes,
         "errors": errors, "grounding_errors": [], "stylist_attempts": 0,
         "explanations": [], "note": None, "reason_source": "none",
     }
@@ -175,10 +179,38 @@ def fetch_closet(state: OutfitState, config: RunnableConfig) -> dict:
     return {"candidates": items, "request": request}
 
 
+def _emptied_slots(result, candidates: list[dict], request: dict) -> set[str]:
+    """Core slots every outfit is missing only because the user excluded all the items for it."""
+    if not result.outfits:
+        return set()
+    missing = set.intersection(*(set(o.missing_slots) for o in result.outfits))
+    excluded = set(request.get("exclude_item_ids") or [])
+    return {s for s in missing if any(tools.slot_of(it) == s and it["item_id"] in excluded for it in candidates)}
+
+
 def score(state: OutfitState, config: RunnableConfig) -> dict:
-    result = tools.score_outfits(state["candidates"], state["request"], limit=state.get("limit") or 3)
+    """
+    Score the closet. Exclusions pile up over refines ("swap the shoes" twice), so if
+    they empty a slot, exclusions from earlier turns are released for that slot and the
+    user is told. This turn's exclusions are always respected; if they alone empty the
+    slot, the scoring note says the user ruled out the rest.
+    """
+    candidates, request = state["candidates"], dict(state["request"])
+    limit = state.get("limit") or 3
+    result = tools.score_outfits(candidates, request, limit=limit)
+    released_note = None
+    emptied = _emptied_slots(result, candidates, request)
+    new = set(state.get("new_exclude_item_ids") or [])
+    old_in_slot = {it["item_id"] for it in candidates if tools.slot_of(it) in emptied} - new
+    released = [i for i in request.get("exclude_item_ids") or [] if i in old_in_slot]
+    if released:
+        request["exclude_item_ids"] = [i for i in request["exclude_item_ids"] if i not in old_in_slot]
+        result = tools.score_outfits(candidates, request, limit=limit)
+        nouns = " or ".join(SLOT_NOUNS.get(s, s) for s in sorted(emptied))
+        released_note = f"You've now seen all your {nouns} for this request, so earlier picks are back in."
     outfits = [{"outfit_id": f"o{n}", "rank": n, **o.to_dict()} for n, o in enumerate(result.outfits, start=1)]
-    update: dict[str, Any] = {"outfits": outfits, "note": result.note}
+    note = " ".join(n for n in [released_note, result.note] if n) or None
+    update: dict[str, Any] = {"outfits": outfits, "note": note, "request": request}
     if not outfits:
         update["messages"] = [AIMessage(content=result.note or "I couldn't build an outfit for this request.")]
     logger.info(f"Scored {len(outfits)} outfits from {result.eligible_count} eligible items")

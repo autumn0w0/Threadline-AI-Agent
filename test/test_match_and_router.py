@@ -248,3 +248,33 @@ def test_confirmed_found_item_cannot_be_reanalysed(api, closet_db, monkeypatch):
 def test_garment_shape_words_are_allowed(text):
     outfits = [{"outfit_id": "o1", "items": {"top": "itm_a"}}]
     assert og.check_grounding([{"outfit_id": "o1", "summary": "s", "reasons": [text], "item_ids": ["itm_a"]}], outfits) == []
+
+
+def test_second_swap_keeps_shoes_in_the_outfit(graph, closet_db, llm):
+    """BUG-8: exclusions from earlier refines must not leave every outfit without shoes."""
+    run_outfit_graph(graph, db=closet_db, user_id="user_1", thread_id="thr_sw", message="smart casual dinner")
+    llm.parse.append(lambda _: og.OutfitRequest(formality="smart casual", exclude_item_ids=["itm_loafers"]))
+    s1 = run_outfit_graph(graph, db=closet_db, user_id="user_1", thread_id="thr_sw", message="swap the shoes", refine=True)
+    assert all(o["items"].get("shoes") == "itm_sneakers" for o in s1["outfits"])
+    llm.parse.append(lambda _: og.OutfitRequest(formality="smart casual", exclude_item_ids=["itm_loafers", "itm_sneakers"]))
+    s2 = run_outfit_graph(graph, db=closet_db, user_id="user_1", thread_id="thr_sw", message="swap the shoes", refine=True)
+    assert all(o["items"].get("shoes") == "itm_loafers" for o in s2["outfits"])     # older exclusion released
+    assert s2["request"]["exclude_item_ids"] == ["itm_sneakers"]
+
+
+def test_this_turns_exclusion_is_respected_with_a_note(graph, db, llm):
+    from fake_closet import item
+    db.closet_items.insert_many([item("itm_t", "top", "tee", ["white"], "casual"),
+                                 item("itm_b", "bottom", "jeans", ["blue"], "casual"),
+                                 item("itm_s", "footwear", "sneakers", ["white"], "casual")])
+    llm.parse.append(lambda _: og.OutfitRequest(exclude_item_ids=["itm_s"]))
+    s = run_outfit_graph(graph, db=db, user_id="user_1", thread_id="thr_one", message="no sneakers")
+    assert "shoes" not in s["outfits"][0]["items"]
+    assert s["note"] == "None of your shoes can be used here (you've ruled out the others)."
+
+
+def test_missing_note_tells_unfit_from_absent():
+    from pipelines.outfit_scoring import missing_note
+    items = [{"item_id": "itm_s", "category": "footwear"}]
+    assert "None of your shoes" in missing_note(["shoes"], items, og.OutfitRequest())
+    assert missing_note(["shoes"], [], og.OutfitRequest()) == "Add shoes to your closet for complete outfits."
