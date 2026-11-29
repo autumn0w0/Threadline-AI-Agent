@@ -211,7 +211,8 @@ def test_recommend_and_refine_api(api, closet_db, llm):
     req = closet_db.recommendation_requests.find_one({"_id": body["request_id"]})
     res = closet_db.recommendation_results.find_one({"_id": body["result_id"]})
     assert req["thread_id"] == body["thread_id"] and req["kind"] == "recommend" and req["turn"] == 0
-    assert res["reason_source"] == "llm" and len(res["outfits"]) == 3 and res["feedback"] == []
+    assert res["reason_source"] == "template" and len(res["outfits"]) == 3 and res["feedback"] == []
+    assert llm.prompts["stylist"] == []          # no "why?" asked: no stylist call
 
     r2 = api.post(f"{API}/{body['thread_id']}/refine", headers=H, json={"message": "more formal"})
     assert r2.status_code == 200, r2.text

@@ -259,6 +259,21 @@ Found-item photos now live under `found/{user_id}/` and closet photos under `clo
 copies its photo, so deleting one never deletes the other. Found photos expire through an
 S3 lifecycle rule: see [`setup/s3/README.md`](setup/s3/README.md). It is not applied automatically.
 
+## LLM on demand (Phase 4)
+
+Most outfit requests now make no or one LLM call (docs/recommendation_engine.md, step 1):
+
+| Request | Parser LLM | Stylist LLM |
+| --- | --- | --- |
+| `POST /outfits/recommend` with chips only (`occasion`, `formality`, `season`, `weather_context`, `style_preferences`, no `message`) | no (`parse_source: structured`) | no |
+| any request with free text (`message`, refine, chat, match) | yes (keyword fallback if it fails) | no |
+| any of the above with `"explain": true` | as above | yes (`reason_source: llm`) |
+| `POST /outfits/results/{result_id}/explain` ("why this outfit?") | no | yes, once; later calls return the stored reasons |
+
+By default the reasons are templates built from the sub-scores (`reason_source: template`). The
+`/explain` endpoint grounding-checks the stylist's answer (one retry, then templates), stores the
+reasons on the result and skips outfits whose items were deleted since.
+
 ## Personal ranking (Phase 4, FR-07)
 
 `pipelines/personalization.py` turns each user's feedback (`feedback_events`: wear, save,

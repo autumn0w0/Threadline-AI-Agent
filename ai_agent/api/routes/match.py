@@ -141,7 +141,7 @@ def match_outfits(
     label = body.name or body.type
     message = (body.message or "").strip() or f"What can I wear with this {label}?"
     return run_turn(db, graph, user_id=user_id, thread_id=new_thread_id(), message=message, limit=body.limit,
-                    refine=False, raw_input=body.model_dump(), found_item=found)
+                    refine=False, raw_input=body.model_dump(), found_item=found, explain=body.explain)
 
 
 @router.post("/{found_item_id}/save-to-closet", response_model=ClosetItemOut, status_code=status.HTTP_201_CREATED)

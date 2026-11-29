@@ -193,6 +193,8 @@ RECOMMENDATION_RESULTS_VALIDATOR = {
                 },
             },
             "reason_source": {"enum": ["llm", "template", "none"]},
+            "parse_source": {"enum": ["llm", "keywords", "structured", None]},
+            "explain": {"bsonType": "bool"},
             "note": {"bsonType": ["string", "null"]},
             "feedback": {"bsonType": "array"},
             "created_at": {"bsonType": "date"},

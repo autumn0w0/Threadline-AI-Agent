@@ -202,13 +202,32 @@ class RecommendRequest(BaseModel):
     occasion: str | None = Field(default=None, max_length=120)
     weather_context: str | None = Field(default=None, max_length=200)
     style_preferences: list[str] = Field(default_factory=list, max_length=10)
+    formality: str | None = Field(default=None, max_length=40, examples=["smart casual"])   # dress-code chip
+    season: str | None = Field(default=None, max_length=20)
     limit: int = Field(default=3, ge=1, le=5)
+    explain: bool = False     # True: the stylist LLM writes the reasons; default: template reasons, no LLM
 
     @model_validator(mode="after")
     def _needs_something(self):
-        if not (self.message or "").strip() and not (self.occasion or "").strip():
-            raise ValueError("Send a message or an occasion")
+        if not any((v or "").strip() for v in (self.message, self.occasion, self.formality, self.season)):
+            raise ValueError("Send a message, an occasion or a dress code")
         return self
+
+    def structured(self) -> dict | None:
+        """
+        Chips only (no free text): the OutfitRequest built without the parser LLM. None when there is
+        a message, which the LLM has to read. Dress code / season / outerwear are also picked up from
+        the occasion and weather text with the keyword parser ("smart casual dinner", "rainy").
+        """
+        if (self.message or "").strip():
+            return None
+        from ai_agent.agents.outfit_graph import keyword_request   # avoid an import cycle
+        words = keyword_request(" ".join(x for x in (self.occasion, self.weather_context) if x))
+        return OutfitRequest(
+            occasion=self.occasion, weather=self.weather_context, style_preferences=self.style_preferences,
+            formality=self.formality or words.formality, season=self.season or words.season,
+            needs_outerwear=words.needs_outerwear,
+        ).model_dump()
 
     def as_text(self) -> str:
         """One line for the parser; structured fields are stated explicitly."""
@@ -219,12 +238,17 @@ class RecommendRequest(BaseModel):
             parts.append(f"Weather: {self.weather_context}")
         if self.style_preferences:
             parts.append(f"Style: {', '.join(self.style_preferences)}")
+        if self.formality:
+            parts.append(f"Dress code: {self.formality}")
+        if self.season:
+            parts.append(f"Season: {self.season}")
         return ". ".join(parts)
 
 
 class RefineRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000, examples=["swap the shoes", "make it more formal"])
     limit: int | None = Field(default=None, ge=1, le=5)
+    explain: bool = False
 
 
 class OutfitItemOut(BaseModel):
@@ -263,8 +287,22 @@ class RecommendationOut(BaseModel):
     request: OutfitRequest
     outfits: list[OutfitOut]
     reason_source: Literal["llm", "template", "none"]
+    parse_source: Literal["llm", "keywords", "structured"] | None = None   # how the request was read
     note: str | None = None
     found_item_id: str | None = None   # set on match threads (FR-08)
+
+
+class ExplanationOut(BaseModel):
+    outfit_id: str
+    summary: str
+    reasons: list[str]
+
+
+class ExplainOut(BaseModel):
+    """POST /outfits/results/{result_id}/explain: the stylist's reasons ("why this outfit?")."""
+    result_id: str
+    reason_source: Literal["llm", "template", "none"]
+    outfits: list[ExplanationOut]
 
 
 # ---------------------------------------------------------------------------
@@ -293,6 +331,7 @@ class MatchRequest(_ItemFields):
     attributes: ItemAttributes = Field(default_factory=ItemAttributes)
     message: str | None = Field(default=None, max_length=1000, examples=["Would this work for the office?"])
     limit: int = Field(default=3, ge=1, le=5)
+    explain: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -311,6 +350,7 @@ class ChatRequest(BaseModel):
     thread_id: str | None = None         # continue an outfit / match conversation
     found_item_id: str | None = None     # a confirmed found item to match against the closet
     limit: int | None = Field(default=None, ge=1, le=5)
+    explain: bool = False
 
 
 class ClosetAnswer(BaseModel):
