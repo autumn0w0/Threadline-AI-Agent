@@ -7,11 +7,16 @@ Match an item the user found (PRD 6.3, FR-08).
   4. POST /match/{id}/outfits             -> confirmed details + optional message -> outfits from
                                              the user's closet, each built around the found item
   5. POST /outfits/{thread_id}/refine     -> "something more formal", "swap the shoes" on that thread
+  POST /match/{id}/save-to-closet         -> the user bought it: copy the photo and create a closet item
   GET / DELETE /match/{id}                -> view or delete the found item and its photo
 
-The found item is never added to the closet. It lives in found_items (30-day TTL)
-and in the thread's saved state, so refines keep using it. Product links are not
-supported yet: they need an approved product source (FR-09, Phase 5).
+The found item is not part of the closet. It lives in found_items (30-day TTL)
+and in the thread's saved state, so refines keep using it. Its photo is stored
+under found/{user}/{id} and expires through an S3 lifecycle rule (setup/s3/), so
+photos that were uploaded but never analysed are cleaned up too. Saving to the
+closet copies the photo to closet/{user}/{itm_...}, so deleting either one never
+touches the other. Product links are not supported yet: they need an approved
+product source (FR-09, Phase 5).
 """
 import uuid
 from datetime import datetime, timezone
@@ -20,9 +25,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pymongo.database import Database
 
 from ai_agent.api.deps import get_current_user_id, get_db, get_outfit_graph
+from ai_agent.api.routes.closet import ITEMS, _edited_fields, _new_item_id, _to_out as closet_item_out
 from ai_agent.api.routes.outfits import new_thread_id, run_turn
 from data.schemas import (
-    AnalyzeRequest, FoundItemOut, GarmentSuggestion, MatchRequest, RecommendationOut,
+    ATTRIBUTE_FIELDS, TOP_LEVEL_FIELDS, AnalyzeRequest, ClosetItemOut, FoundItemOut, GarmentSuggestion,
+    MatchRequest, RecommendationOut,
     UploadUrlRequest, UploadUrlResponse,
 )
 from helper.database import connect_to_s3 as s3
@@ -50,7 +57,8 @@ def _to_out(doc: dict) -> FoundItemOut:
         found_item_id=doc["_id"], image_ref=doc["image_ref"], image_url=url, status=doc["status"],
         suggestion=GarmentSuggestion(**doc["suggestion"]) if doc.get("suggestion") else None,
         category=doc.get("category"), type=doc.get("type"), name=doc.get("name"),
-        attributes=doc.get("attributes") or {}, created_at=doc["created_at"],
+        attributes=doc.get("attributes") or {}, saved_item_id=doc.get("saved_item_id"),
+        created_at=doc["created_at"],
     )
 
 
@@ -73,7 +81,7 @@ def compact_found(doc: dict) -> dict:
 def create_upload_url(body: UploadUrlRequest, user_id: str = Depends(get_current_user_id)):
     found_item_id = f"fnd_{uuid.uuid4().hex[:20]}"
     try:
-        key = s3.build_image_key(user_id, found_item_id, body.content_type)
+        key = s3.build_found_key(user_id, found_item_id, body.content_type)
     except ValueError as e:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e))
     return UploadUrlResponse(
@@ -89,7 +97,7 @@ def analyze_found_item(
     user_id: str = Depends(get_current_user_id),
     db: Database = Depends(get_db),
 ):
-    if not found_item_id.startswith("fnd_") or not s3.image_ref_belongs_to(body.image_ref, user_id, found_item_id):
+    if not found_item_id.startswith("fnd_") or not s3.found_ref_belongs_to(body.image_ref, user_id, found_item_id):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "image_ref does not match this user and item")
     existing = db[FOUND].find_one({"_id": found_item_id}, {"user_id": 1, "status": 1})
     if existing and existing["user_id"] != user_id:
@@ -136,6 +144,52 @@ def match_outfits(
                     refine=False, raw_input=body.model_dump(), found_item=found)
 
 
+@router.post("/{found_item_id}/save-to-closet", response_model=ClosetItemOut, status_code=status.HTTP_201_CREATED)
+def save_found_to_closet(found_item_id: str, user_id: str = Depends(get_current_user_id),
+                         db: Database = Depends(get_db)):
+    """The user bought the found item: create a closet item from its confirmed details and a copy of its photo."""
+    doc = _get_owned(db, user_id, found_item_id)
+    if doc["status"] != "confirmed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Confirm the item's details first (POST /match/{id}/outfits)")
+    if doc.get("saved_item_id"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Already saved to your closet as {doc['saved_item_id']}")
+
+    item_id = _new_item_id()
+    # claim the save first, so two quick taps can't create two closet items
+    claimed = db[FOUND].update_one(
+        {"_id": found_item_id, "user_id": user_id, "saved_item_id": {"$in": [None]}},
+        {"$set": {"saved_item_id": item_id}},
+    )
+    if not claimed.modified_count:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Already saved to your closet")
+    try:
+        content_type = s3.content_type_for_key(doc["image_ref"])
+        new_ref = s3.copy_image(doc["image_ref"], s3.build_image_key(user_id, item_id, content_type))
+    except Exception as e:  # the found photo may have expired or been deleted
+        db[FOUND].update_one({"_id": found_item_id}, {"$set": {"saved_item_id": None}})
+        logger.error(f"Could not copy photo for {found_item_id}: {e}", exc_info=True)
+        raise HTTPException(status.HTTP_409_CONFLICT, "The photo is no longer available; add the item from a new photo")
+
+    fields = {"category": doc["category"], "type": doc["type"], "name": doc.get("name"), "description": None,
+              "attributes": doc.get("attributes") or {}}
+    suggestion = doc.get("suggestion")
+    item = {
+        "_id": item_id, "user_id": user_id, "image_ref": new_ref, **fields,
+        "confidence": (suggestion or {}).get("confidence") or {},
+        "user_edited": _edited_fields(suggestion, fields) if suggestion else TOP_LEVEL_FIELDS + ATTRIBUTE_FIELDS,
+        "times_worn": 0, "last_worn_at": None, "source_found_item_id": found_item_id,
+        "created_at": _now(), "updated_at": None,
+    }
+    try:
+        db[ITEMS].insert_one(item)
+    except Exception:
+        db[FOUND].update_one({"_id": found_item_id}, {"$set": {"saved_item_id": None}})
+        s3.delete_image(new_ref)
+        raise
+    logger.info(f"Saved found item {found_item_id} to the closet as {item_id} for {user_id}")
+    return closet_item_out(item)
+
+
 @router.get("/{found_item_id}", response_model=FoundItemOut)
 def get_found_item(found_item_id: str, user_id: str = Depends(get_current_user_id), db: Database = Depends(get_db)):
     return _to_out(_get_owned(db, user_id, found_item_id))
@@ -143,11 +197,9 @@ def get_found_item(found_item_id: str, user_id: str = Depends(get_current_user_i
 
 @router.delete("/{found_item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_found_item(found_item_id: str, user_id: str = Depends(get_current_user_id), db: Database = Depends(get_db)):
+    """Deletes the found item and its found/ photo. A closet copy made by save-to-closet is not touched."""
     doc = _get_owned(db, user_id, found_item_id)
     db[FOUND].delete_one({"_id": found_item_id, "user_id": user_id})
-    if db["closet_items"].find_one({"_id": found_item_id}, {"_id": 1}):
-        # the user saved this piece to their closet (POST /closet/items with the same ID): keep its photo
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
     try:
         s3.delete_image(doc["image_ref"])
     except Exception as e:

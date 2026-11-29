@@ -252,6 +252,11 @@ curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Cont
 After pulling, re-run `python pipelines/db_creation.py` (new `feedback_events` collection,
 updated `users` validator).
 
+Found-item photos now live under `found/{user_id}/` and closet photos under `closet/{user_id}/`.
+`POST /api/v1/match/{id}/save-to-closet` turns a confirmed found item into a closet item and
+copies its photo, so deleting one never deletes the other. Found photos expire through an
+S3 lifecycle rule: see [`setup/s3/README.md`](setup/s3/README.md). It is not applied automatically.
+
 ## Tests
 
 ```bash

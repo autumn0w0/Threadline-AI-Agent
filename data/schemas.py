@@ -281,6 +281,7 @@ class FoundItemOut(BaseModel):
     type: str | None = None
     name: str | None = None
     attributes: ItemAttributes = Field(default_factory=ItemAttributes)
+    saved_item_id: str | None = None                 # closet item created by POST /match/{id}/save-to-closet
     created_at: datetime
 
 
