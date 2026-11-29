@@ -238,7 +238,8 @@ curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Cont
 
 - `action` is one of `like`, `dislike`, `save`, `wear`, `skip`, `swap`. `slot` / `item_id` narrow it
   to one piece and must belong to that outfit. `swap` needs both, and `item_id` must be one of the
-  user's own closet items.
+  user's own closet items. The event's `offered` is `true` when that piece was one of the swaps
+  we showed for that slot, and `false` when the user picked it themselves.
 - Each call stores one document in `feedback_events` and adds a short entry to
   `recommendation_results.feedback`. `wear` also increments `times_worn` and sets `last_worn_at`
   on the outfit's owned items; a second `wear` on the same outfit within 12 hours returns the first

@@ -247,6 +247,7 @@ FEEDBACK_EVENTS_VALIDATOR = {
             "action": {"enum": ["like", "dislike", "save", "wear", "skip", "swap"]},
             "slot": {"bsonType": ["string", "null"]},
             "item_id": {"bsonType": ["string", "null"]},
+            "offered": {"bsonType": ["bool", "null"], "description": "swap: was item_id one of the offered swaps"},
             "item_ids": {"bsonType": "array", "items": {"bsonType": "string"}},
             "sub_scores": {"bsonType": "object"},
             "score": {"bsonType": ["double", "null"]},

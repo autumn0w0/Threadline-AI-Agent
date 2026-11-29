@@ -23,7 +23,8 @@ def _seed(db, *, found_item_id=None):
         "outfits": [{"outfit_id": "o1", "rank": 1, "score": 0.81,
                      "item_ids": ["itm_top", "itm_bottom", "itm_shoes"] + ([found_item_id] if found_item_id else []),
                      "slots": {"top": "itm_top", "bottom": "itm_bottom", "footwear": "itm_shoes"},
-                     "sub_scores": {"color": 0.9, "formality": 0.7}, "missing_slots": ["outerwear"]}],
+                     "sub_scores": {"color": 0.9, "formality": 0.7}, "missing_slots": ["outerwear"],
+                     "swaps": [{"slot": "footwear", "item_id": "itm_alt"}]}],
         "reason_source": "llm", "feedback": [], "created_at": now,
     })
 
@@ -94,13 +95,34 @@ def test_wear_counts_again_after_window(client, db):
     assert db.closet_items.find_one({"_id": "itm_top"})["times_worn"] == 2
 
 
-def test_swap_to_owned_item(client, db):
+def test_swap_to_offered_item(client, db):
     _seed(db)
     r = _post(client, {"outfit_id": "o1", "action": "swap", "slot": "footwear", "item_id": "itm_alt"})
     assert r.status_code == 201, r.text
-    # a missing slot can be filled too
+    assert db.feedback_events.find_one()["offered"] is True
+
+
+def test_swap_to_own_item_not_offered(client, db):
+    _seed(db)
+    # same item but for a slot it wasn't offered in (a missing slot) -> accepted, offered=False
     r = _post(client, {"outfit_id": "o1", "action": "swap", "slot": "outerwear", "item_id": "itm_alt"})
     assert r.status_code == 201
+    r = _post(client, {"outfit_id": "o1", "action": "swap", "slot": "footwear", "item_id": "itm_top"})
+    assert r.status_code == 201
+    assert [e["offered"] for e in db.feedback_events.find()] == [False, False]
+
+
+def test_swap_on_result_without_stored_swaps(client, db):
+    _seed(db)
+    db.recommendation_results.update_one({"_id": "res_1"}, {"$unset": {"outfits.0.swaps": ""}})
+    assert _post(client, {"outfit_id": "o1", "action": "swap", "slot": "footwear", "item_id": "itm_alt"}).status_code == 201
+    assert db.feedback_events.find_one()["offered"] is None
+
+
+def test_non_swap_actions_have_no_offered_flag(client, db):
+    _seed(db)
+    _post(client, {"outfit_id": "o1", "action": "like"})
+    assert db.feedback_events.find_one()["offered"] is None
 
 
 @pytest.mark.parametrize("body,code", [
@@ -211,7 +233,7 @@ def test_feedback_events_collection_registered():
     validator, indexes = db_creation.COLLECTIONS["feedback_events"]
     props = validator["$jsonSchema"]["properties"]
     for f in ("_id", "user_id", "thread_id", "request_id", "result_id", "outfit_id", "action", "slot", "item_id",
-              "item_ids", "sub_scores", "score", "found_item_id", "created_at"):
+              "offered", "item_ids", "sub_scores", "score", "found_item_id", "created_at"):
         assert f in props
     assert [k for k, _ in indexes] == [[("user_id", 1), ("created_at", -1)], [("result_id", 1)]]
     prefs = db_creation.USERS_VALIDATOR["$jsonSchema"]["properties"]["preferences"]["properties"]

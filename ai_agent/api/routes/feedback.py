@@ -5,7 +5,9 @@ Feedback on a recommendation (FR-07).
 
 Each call stores one event in feedback_events (what the ranking learns from) and
 adds a short entry to recommendation_results.feedback. "wear" also bumps
-times_worn / last_worn_at on the owned items of that outfit. A second "wear" on the
+times_worn / last_worn_at on the owned items of that outfit. A "swap" to one of the
+user's own items is accepted whether or not we offered it; offered=true/false on the
+event says which (null for results stored before swap options were saved). A second "wear" on the
 same outfit of the same result within WEAR_DEDUPE_WINDOW (a double tap) is not counted
 again: it returns the first event with 200 instead of 201. Only the user who got the
 result can send feedback on it; anyone else gets a 404.
@@ -46,12 +48,17 @@ def send_feedback(
 
     item_ids = list(outfit.get("item_ids") or [])
     slots = outfit.get("slots") or {}
+    offered = None   # swap only: was the new piece one of the swaps we showed? None = result predates stored swaps
     if body.action == "swap":
         # the replacement must be the user's own closet item; the slot may be one the outfit was missing
         if not db[ITEMS].find_one({"_id": body.item_id, "user_id": user_id}, {"_id": 1}):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not in your closet")
         if body.slot not in slots and body.slot not in (outfit.get("missing_slots") or []):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "slot is not part of this outfit")
+        if "swaps" in outfit:
+            # a piece the user picked themselves is accepted too; the ranking can weigh it differently
+            offered = any(s.get("slot") == body.slot and s.get("item_id") == body.item_id
+                          for s in outfit.get("swaps") or [])
     else:
         if body.item_id and body.item_id not in item_ids:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not part of this outfit")
@@ -77,7 +84,7 @@ def send_feedback(
     db[EVENTS].insert_one({
         "_id": feedback_id, "user_id": user_id, "thread_id": result["thread_id"],
         "request_id": result["request_id"], "result_id": result_id, "outfit_id": body.outfit_id,
-        "action": body.action, "slot": body.slot, "item_id": body.item_id, "item_ids": item_ids,
+        "action": body.action, "slot": body.slot, "item_id": body.item_id, "offered": offered, "item_ids": item_ids,
         "sub_scores": outfit.get("sub_scores") or {}, "score": outfit.get("score"),
         "found_item_id": result.get("found_item_id"), "created_at": now,
     })
