@@ -26,7 +26,14 @@ export type Outfit = {
 export type Recommendation = {
   thread_id: string; request_id: string; result_id: string; outfits: Outfit[];
   reason_source: "llm" | "template" | "none"; note: string | null; found_item_id: string | null;
-  request: Record<string, unknown>;
+  request: Record<string, unknown>; parse_source?: "llm" | "keywords" | "structured" | null;
+};
+export type Explanation = { result_id: string; reason_source: "llm" | "template" | "none";
+  outfits: { outfit_id: string; summary: string; reasons: string[] }[] };
+/** Recommend inputs. Chips go in their own fields; with no message the backend skips the parser LLM. */
+export type RecommendInput = {
+  message?: string; occasion?: string; formality?: string; season?: string;
+  weather_context?: string; style_preferences?: string[];
 };
 export type FoundItem = {
   found_item_id: string; image_ref: string; image_url: string | null; status: "draft" | "confirmed";
@@ -106,7 +113,9 @@ export const closet = {
 };
 
 export const outfits = {
-  recommend: (message: string) => api<Recommendation>("POST", "/outfits/recommend", { message }),
+  recommend: (input: RecommendInput) => api<Recommendation>("POST", "/outfits/recommend", input),
+  /** "Why this outfit?": the stylist writes the reasons on demand; a second call returns the stored ones. */
+  explain: (result_id: string) => api<Explanation>("POST", `/outfits/results/${result_id}/explain`),
   refine: (thread_id: string, message: string) => api<Recommendation>("POST", `/outfits/${thread_id}/refine`, { message }),
   feedback: (result_id: string, body: { outfit_id: string; action: FeedbackAction; slot?: string; item_id?: string }) =>
     api<{ feedback_id: string }>("POST", `/outfits/results/${result_id}/feedback`, body),

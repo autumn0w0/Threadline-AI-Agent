@@ -25,7 +25,7 @@ Before the first run:
 | Tab | What it does | API |
 | --- | --- | --- |
 | Closet | Browse with category / colour / season / style filters; add (photo → AI details → review → save); edit; delete | `/closet/items*` |
-| Outfits | Ask for an occasion, get ranked outfits with reasons and swaps, refine on the same thread, send feedback (like, not for me, save, wearing it, swap) | `/outfits/recommend`, `/outfits/{thread}/refine`, `/outfits/results/{id}/feedback` |
+| Outfits | Occasion / dress code / season / weather chips (sent as fields, so no parser LLM) plus optional text; ranked outfits with template reasons and swaps; "Why these outfits?" asks the stylist on demand; refine on the same thread; feedback (like, not for me, save, wearing it, swap) | `/outfits/recommend`, `/outfits/results/{id}/explain`, `/outfits/{thread}/refine`, `/outfits/results/{id}/feedback` |
 | Match | Photo of a piece you found → confirm details → outfits built around it → refine, or save it to the closet if you buy it | `/match/*` |
 | Chat | One box; the backend's router picks recommend, refine or a closet question | `/chat` |
 | Me | Switch the test profile; preferred / avoided colours and styles, comfort, coverage, trends, locale | `/me/preferences` |

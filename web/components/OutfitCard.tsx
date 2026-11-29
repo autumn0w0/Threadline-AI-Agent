@@ -11,10 +11,15 @@ const ACTIONS: { action: FeedbackAction; label: string; done: string }[] = [
   { action: "wear", label: "Wearing it", done: "Marked as worn" },
 ];
 
-export function OutfitCard({ outfit, resultId }: { outfit: Outfit; resultId: string }) {
+export function OutfitCard({ outfit, resultId, explained }: {
+  outfit: Outfit; resultId: string; explained?: { summary: string; reasons: string[] };
+}) {
+  const summary = explained?.summary || outfit.summary;
+  const reasons = explained?.reasons.length ? explained.reasons : outfit.reasons;
   const [sent, setSent] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [showWhy, setShowWhy] = useState(outfit.rank === 1);
+  const open = showWhy || !!explained;
 
   async function send(key: string, done: string, body: Parameters<typeof outfits.feedback>[1]) {
     setError(null);
@@ -44,13 +49,13 @@ export function OutfitCard({ outfit, resultId }: { outfit: Outfit; resultId: str
       {outfit.missing_slots.length > 0 && (
         <p className="mt-2 text-xs text-muted">Nothing in your closet for: {outfit.missing_slots.join(", ")}.</p>
       )}
-      {outfit.summary && <p className="mt-3 text-sm">{outfit.summary}</p>}
-      {outfit.reasons.length > 0 && (
+      {summary && <p className="mt-3 text-sm">{summary}</p>}
+      {reasons.length > 0 && (
         <div className="mt-2">
-          <button type="button" className="text-sm text-accent" aria-expanded={showWhy} onClick={() => setShowWhy(!showWhy)}>
-            {showWhy ? "Hide why" : "Why this works"}
+          <button type="button" className="text-sm text-accent" aria-expanded={open} onClick={() => setShowWhy(!open)}>
+            {open ? "Hide details" : "Details"}
           </button>
-          {showWhy && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">{outfit.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+          {open && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
         </div>
       )}
       {outfit.swaps.length > 0 && (
@@ -87,12 +92,39 @@ export function OutfitCard({ outfit, resultId }: { outfit: Outfit; resultId: str
 }
 
 export function RecommendationView({ rec }: { rec: { outfits: Outfit[]; result_id: string; note: string | null; reason_source: string } }) {
+  // Reasons are short templates by default; "Why these outfits?" asks the stylist once for all of them.
+  const [explained, setExplained] = useState<Record<string, { summary: string; reasons: string[] }> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canExplain = rec.outfits.length > 0 && rec.reason_source !== "llm" && !explained;
+
+  async function explain() {
+    setBusy(true); setError(null);
+    try {
+      const out = await outfits.explain(rec.result_id);
+      setExplained(Object.fromEntries(out.outfits.map((o) => [o.outfit_id, { summary: o.summary, reasons: o.reasons }])));
+      if (out.reason_source !== "llm") setError("The stylist is unavailable right now, so these are the short reasons.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-3">
       {rec.note && <p className="rounded-xl bg-soft p-3 text-sm">{rec.note}</p>}
       {rec.outfits.length === 0 && <p className="text-sm text-muted">No outfit fits this request yet. Try adding more items to your closet.</p>}
-      {rec.outfits.map((o) => <OutfitCard key={`${rec.result_id}:${o.outfit_id}`} outfit={o} resultId={rec.result_id} />)}
-      {rec.reason_source === "template" && <p className="text-xs text-muted">Reasons are short today: the stylist model was unavailable.</p>}
+      {canExplain && (
+        <button type="button" disabled={busy} onClick={explain}
+                className="min-h-9 rounded-full border border-accent px-3 text-sm text-accent disabled:opacity-50">
+          {busy ? "Asking the stylist…" : "✨ Why these outfits?"}
+        </button>
+      )}
+      {error && <p role="status" className="text-sm text-muted">{error}</p>}
+      {rec.outfits.map((o) => (
+        <OutfitCard key={`${rec.result_id}:${o.outfit_id}`} outfit={o} resultId={rec.result_id} explained={explained?.[o.outfit_id]} />
+      ))}
     </div>
   );
 }
