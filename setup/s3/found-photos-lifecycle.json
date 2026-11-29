@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "expire-found-photos",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "found/"},
+      "Expiration": {"Days": 31},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+    }
+  ]
+}

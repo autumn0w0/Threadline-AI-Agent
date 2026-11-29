@@ -93,6 +93,7 @@ CLOSET_ITEMS_VALIDATOR = {
             "user_edited": {"bsonType": "array", "items": {"bsonType": "string"}},
             "times_worn": {"bsonType": "int", "minimum": 0},
             "last_worn_at": {"bsonType": ["date", "null"]},
+            "source_found_item_id": {"bsonType": ["string", "null"], "description": "set when saved from /match"},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": ["date", "null"]},
         },
@@ -219,6 +220,7 @@ FOUND_ITEMS_VALIDATOR = {
             "suggestion": {"bsonType": ["object", "null"]},
             "category": {"enum": [*CATEGORIES, None]},
             "attributes": {"bsonType": ["object", "null"]},
+            "saved_item_id": {"bsonType": ["string", "null"], "description": "closet item made by save-to-closet"},
             "created_at": {"bsonType": "date"},
         },
     }
