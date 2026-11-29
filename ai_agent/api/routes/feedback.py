@@ -1,0 +1,78 @@
+"""
+Feedback on a recommendation (FR-07).
+
+  POST /outfits/results/{result_id}/feedback   {outfit_id, action, slot?, item_id?}
+
+Each call stores one event in feedback_events (what the ranking learns from) and
+adds a short entry to recommendation_results.feedback. "wear" also bumps
+times_worn / last_worn_at on the owned items of that outfit. Only the user who
+got the result can send feedback on it; anyone else gets a 404.
+"""
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pymongo.database import Database
+
+from ai_agent.api.deps import get_current_user_id, get_db
+from ai_agent.api.routes.outfits import RESULTS
+from data.schemas import FeedbackOut, FeedbackRequest
+from helper.logger import get_logger
+
+logger = get_logger(__name__)
+router = APIRouter(prefix="/outfits/results", tags=["feedback"])
+
+EVENTS = "feedback_events"
+ITEMS = "closet_items"
+
+
+@router.post("/{result_id}/feedback", response_model=FeedbackOut, status_code=status.HTTP_201_CREATED)
+def send_feedback(
+    result_id: str,
+    body: FeedbackRequest,
+    user_id: str = Depends(get_current_user_id),
+    db: Database = Depends(get_db),
+):
+    result = db[RESULTS].find_one({"_id": result_id, "user_id": user_id})
+    if not result:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found")
+    outfit = next((o for o in result.get("outfits") or [] if o.get("outfit_id") == body.outfit_id), None)
+    if not outfit:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Outfit not found in this result")
+
+    item_ids = list(outfit.get("item_ids") or [])
+    slots = outfit.get("slots") or {}
+    if body.action == "swap":
+        # the replacement must be the user's own closet item; the slot may be one the outfit was missing
+        if not db[ITEMS].find_one({"_id": body.item_id, "user_id": user_id}, {"_id": 1}):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not in your closet")
+        if body.slot not in slots and body.slot not in (outfit.get("missing_slots") or []):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "slot is not part of this outfit")
+    else:
+        if body.item_id and body.item_id not in item_ids:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not part of this outfit")
+        if body.slot and body.slot not in slots:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "slot is not part of this outfit")
+        if body.slot and body.item_id and slots.get(body.slot) != body.item_id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not in that slot")
+
+    now = datetime.now(timezone.utc)
+    feedback_id = f"fbk_{uuid.uuid4().hex[:20]}"
+    db[EVENTS].insert_one({
+        "_id": feedback_id, "user_id": user_id, "thread_id": result["thread_id"],
+        "request_id": result["request_id"], "result_id": result_id, "outfit_id": body.outfit_id,
+        "action": body.action, "slot": body.slot, "item_id": body.item_id, "item_ids": item_ids,
+        "sub_scores": outfit.get("sub_scores") or {}, "score": outfit.get("score"),
+        "found_item_id": result.get("found_item_id"), "created_at": now,
+    })
+    db[RESULTS].update_one({"_id": result_id}, {"$push": {"feedback": {
+        "feedback_id": feedback_id, "outfit_id": body.outfit_id, "action": body.action,
+        "slot": body.slot, "item_id": body.item_id, "created_at": now,
+    }}})
+    if body.action == "wear":
+        # only owned items: a found item is not in the closet, so it is skipped by the user_id filter
+        worn = db[ITEMS].update_many({"_id": {"$in": item_ids}, "user_id": user_id},
+                                     {"$inc": {"times_worn": 1}, "$set": {"last_worn_at": now}})
+        logger.info(f"wear on {result_id}/{body.outfit_id}: {worn.modified_count} items updated")
+    return FeedbackOut(feedback_id=feedback_id, result_id=result_id, outfit_id=body.outfit_id,
+                       action=body.action, slot=body.slot, item_id=body.item_id, created_at=now)
