@@ -71,6 +71,9 @@ def _build_outfits(state: dict) -> list[OutfitOut]:
     out = []
     for o in state.get("outfits") or []:
         e = explained.get(o["outfit_id"], {})
+        lost = [i for i in o["items"].values() if i not in by_id]
+        if lost:  # should not happen: the scorer only uses candidates; stored item_ids would drift from it
+            logger.warning(f"Outfit {o['outfit_id']} on thread {state.get('thread_id')} has items missing from candidates: {lost}")
         out.append(OutfitOut(
             outfit_id=o["outfit_id"], rank=o["rank"], score=o["score"], sub_scores=o["sub_scores"],
             items=[item_out(by_id[i], slot, urls, owned=i != found_id) for slot, i in o["items"].items() if i in by_id],

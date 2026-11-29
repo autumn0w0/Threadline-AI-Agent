@@ -72,6 +72,9 @@ def chat(
     graph=Depends(get_outfit_graph),
 ):
     message = body.message.strip()
+    if body.thread_id and body.found_item_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Send thread_id to continue a conversation or found_item_id to start a match, not both")
     if body.thread_id:
         check_thread_owner(db, user_id, body.thread_id)
     found_doc = None

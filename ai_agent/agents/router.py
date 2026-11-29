@@ -83,7 +83,10 @@ OFF_TOPIC = re.compile(
     r"\b(app|account|password|subscription|price|pricing|free|offline|settings|restaurant|recipe|movie|"
     r"book|hotel|ticket|calories|poem|weather in)\b", re.I)
 CLOSET_NOUNS = re.compile(r"\b(closet|wardrobe|clothes|clothing|items?|pieces?|pairs?|things|stuff|anything)\b", re.I)
-NEW_REQUEST = re.compile(r"\b(forget (that|it)|new question|start over|instead\?|what (should|do|can) i wear)\b", re.I)
+NEW_REQUEST = re.compile(r"\b(forget (that|it)|new question|start over|instead\?|what (should|do|can) i wear|what to wear)\b", re.I)
+# a named occasion while a thread is open may be a new request ("what about the party on Friday, but casual")
+OCCASIONS = re.compile(r"\b(wedding|interview|dinner|party|date night|first date|meeting|trip|holiday|vacation|brunch|"
+                       r"event|gala|funeral|graduation|concert|gym|hike|hiking|beach)\b", re.I)
 REFINE_WORDS = re.compile(
     r"\b(swap|change|replace|instead|another|different|more|less|without|no |keep|but|other)\b", re.I)
 
@@ -129,7 +132,7 @@ def rule_route(message: str, *, has_thread: bool, has_found_item: bool) -> Route
         return RouteDecision(intent="closet_query", **filters)
     if has_found_item and not has_thread:
         return RouteDecision(intent="match")
-    if has_thread and NEW_REQUEST.search(text):   # "forget that, what should I wear to..." -> LLM decides
+    if has_thread and (NEW_REQUEST.search(text) or OCCASIONS.search(text)):   # maybe a new request -> LLM decides
         return None
     if has_thread and REFINE_WORDS.search(text) and len(text.split()) <= 12:
         return RouteDecision(intent="refine")

@@ -286,3 +286,13 @@ def test_taller_slimmer_only_flagged_about_the_wearer(text, flagged):
     outfits = [{"outfit_id": "o1", "items": {"top": "itm_a"}}]
     problems = og.check_grounding([{"outfit_id": "o1", "summary": "s", "reasons": [text], "item_ids": ["itm_a"]}], outfits)
     assert bool(problems) is flagged
+
+
+@pytest.mark.parametrize("msg", ["no idea what to wear to a wedding", "what about the party on Friday, but casual"])
+def test_new_occasion_with_thread_is_not_ruled_refine(msg):
+    assert rule_route(msg, has_thread=True, has_found_item=False) is None
+
+
+def test_chat_rejects_thread_and_found_item_together(api):
+    r = api.post("/api/v1/chat", headers=H, json={"message": "x", "thread_id": "thr_a", "found_item_id": "fnd_b"})
+    assert r.status_code == 400
