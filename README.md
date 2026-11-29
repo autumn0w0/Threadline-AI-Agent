@@ -24,6 +24,7 @@ helper/       Settings, logger, DB clients (Mongo, Redis, Weaviate, S3), LLM lay
 pipelines/    Multi-step workflows (garment analysis, outfit scoring, DB/collection creation)
 prompts/      Jinja prompt templates, versioned in Langfuse
 data/         Pydantic schemas and the garment taxonomy
+docs/         Design notes (recommendation_engine.md: how recommendations work + ML roadmap)
 scripts/      One-off tools (e.g. sync_prompts.py)
 setup/        docker-compose files for Mongo, Redis, Weaviate; Langfuse guide
 test/         pytest suite (Mongo, S3 and LLMs are mocked)
