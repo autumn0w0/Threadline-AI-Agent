@@ -45,5 +45,7 @@ A second run hit `429 RESOURCE_EXHAUSTED` (quota) on 24 calls and was discarded.
 ## Open
 
 - Gemini free-tier quota runs out within ~100 calls. The Cohere fallback did not save those
-  calls either; cause unknown (not yet investigated, to avoid spending more calls).
+  calls: on 2026-11-29 one direct call to it returned `401 UnauthorizedError`, so the
+  `COHERE_API_KEY` in `.env` is rejected (invalid or revoked). Until it is replaced the app has no
+  working LLM fallback; the parser falls back to keywords and the reasons to templates.
 - Run `parse --mode llm` once the quota resets.
