@@ -224,6 +224,34 @@ that fails the rules' best guess is used. `route_source` in the response says wh
 After pulling Phase 3, re-run `python pipelines/db_creation.py` (new `found_items`
 collection, `match` request kind) and `python -m scripts.sync_prompts` (new router prompt).
 
+## Feedback + preferences (Phase 4, backend)
+
+```bash
+# feedback on one outfit of a result (owner only; 404 otherwise)
+curl -X POST localhost:8000/api/v1/outfits/results/<result_id>/feedback -H "X-User-Id: user_1" \
+  -H "Content-Type: application/json" -d '{"outfit_id": "<outfit_id>", "action": "like"}'
+
+# preferences: every field optional; PUT replaces the whole set
+curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Content-Type: application/json" \
+  -d '{"preferred_colors": ["navy"], "avoid_styles": ["boho"], "comfort": "high", "locale": "en-GB"}'
+```
+
+- `action` is one of `like`, `dislike`, `save`, `wear`, `skip`, `swap`. `slot` / `item_id` narrow it
+  to one piece and must belong to that outfit. `swap` needs both, and `item_id` must be one of the
+  user's own closet items.
+- Each call stores one document in `feedback_events` and adds a short entry to
+  `recommendation_results.feedback`. `wear` also increments `times_worn` and sets `last_worn_at`
+  on the outfit's owned items.
+- Preferences live in `users.preferences`: `preferred_colors`, `avoid_colors` (normalised with
+  `data/taxonomy.py`; unknown colours are a 422), `preferred_styles`, `avoid_styles`,
+  `comfort` / `modesty` (`low|medium|high`), `trend_appetite` (`classic|balanced|trend_forward`),
+  `locale` (e.g. `en-GB`). A value can't be both preferred and avoided.
+- CORS: browser origins allowed to call the API come from `CORS_ALLOWED_ORIGINS` in `.env`
+  (comma-separated; default `http://localhost:3001`, since Langfuse uses 3000).
+
+After pulling, re-run `python pipelines/db_creation.py` (new `feedback_events` collection,
+updated `users` validator).
+
 ## Tests
 
 ```bash
