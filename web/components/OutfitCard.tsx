@@ -1,6 +1,6 @@
 "use client";
 // One ranked outfit: pieces, why it works, swap options and feedback buttons (FR-06, FR-07).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { outfits, type FeedbackAction, type Outfit } from "@/lib/api";
 import { Photo } from "./ui";
 
@@ -19,7 +19,8 @@ export function OutfitCard({ outfit, resultId, explained }: {
   const [sent, setSent] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [showWhy, setShowWhy] = useState(outfit.rank === 1);
-  const open = showWhy || !!explained;
+  useEffect(() => { if (explained) setShowWhy(true); }, [explained]);   // open once the stylist's reasons arrive
+  const open = showWhy;
 
   async function send(key: string, done: string, body: Parameters<typeof outfits.feedback>[1]) {
     setError(null);
