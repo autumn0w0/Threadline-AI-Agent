@@ -28,7 +28,7 @@
 | --- | --- |
 | pytest, all files | **128 passed**, 0 failed, 0 expected failures |
 | Edge-case tests | 55 pass. The 14 tests that were expected to fail on 1dedb81 now pass, and their assertions were not changed. |
-| Live smoke test | **15/15 pass** (about 15 LLM calls) |
+| Live smoke test | **15/15 pass** (about 15 LLM calls). A second run with the added BUG-8/9 checks gave **21/21 pass** |
 | Browser: upload and analyse | Pass: the green t-shirt was read as top / t-shirt (screenshot 1) |
 | Browser: confirm and match | Pass: 3 outfits, each with the found item marked *new piece* (screenshot 2) |
 | Browser: chat closet question | Pass: "how many dress shoes do I have?" was routed by rules to closet_query and answered "You have 2 pairs of shoes." (screenshot 3) |
@@ -51,6 +51,13 @@ Live results, in order:
 | /chat `"   "` | 422 | **BUG-1 fixed** |
 | refine as another user | 404 | |
 | delete found item | 204 | |
+
+Second run (script commit 116ab3d, API on cfa2853):
+
+| Check | Result |
+| --- | --- |
+| Double swap: recommend, then "swap the shoes", then "swap the shoes" again on a new thread | All 3 outfits have shoes, with the note "You've now seen all your shoes for this request, so earlier picks are back in." |
+| Formal wedding: "Black tie wedding, formal" (qa_user owns only smart-casual and casual shoes) | The note is "None of your shoes can be used here (they don't fit this request)." with no "Add shoes" |
 
 ## 3. Bugs
 
