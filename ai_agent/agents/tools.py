@@ -51,8 +51,7 @@ def label(item: dict) -> str:
     return " ".join(([colors[0]] if colors else []) + [item.get("type") or item.get("category") or "item"]).capitalize()
 
 
-def search_closet(db: Database, user_id: str, filters: ClosetFilters | dict | None = None,
-                  limit: int = MAX_CLOSET_ITEMS) -> list[dict]:
+def _closet_query(user_id: str, filters: ClosetFilters | dict | None) -> dict[str, Any]:
     f = ClosetFilters(**filters) if isinstance(filters, dict) else filters or ClosetFilters()
     query: dict[str, Any] = {"user_id": user_id}
     if f.category:
@@ -67,8 +66,17 @@ def search_closet(db: Database, user_id: str, filters: ClosetFilters | dict | No
         query["attributes.style"] = f.style.strip().lower()
     if f.formality:
         query["attributes.formality"] = normalize_formality(f.formality) or f.formality.strip().lower()
-    docs = db[ITEMS].find(query, COMPACT_PROJECTION).sort("created_at", -1).limit(limit)
+    return query
+
+
+def search_closet(db: Database, user_id: str, filters: ClosetFilters | dict | None = None,
+                  limit: int = MAX_CLOSET_ITEMS) -> list[dict]:
+    docs = db[ITEMS].find(_closet_query(user_id, filters), COMPACT_PROJECTION).sort("created_at", -1).limit(limit)
     return [compact(d) for d in docs]
+
+
+def count_closet(db: Database, user_id: str, filters: ClosetFilters | dict | None = None) -> int:
+    return db[ITEMS].count_documents(_closet_query(user_id, filters))
 
 
 def get_items(db: Database, user_id: str, item_ids: list[str]) -> list[dict]:
@@ -113,4 +121,4 @@ def build_tools(db: Database, user_id: str) -> list[BaseTool]:
     ]
 
 
-__all__ = ["ClosetFilters", "build_tools", "compact", "get_items", "label", "score_outfits", "search_closet", "slot_of"]
+__all__ = ["ClosetFilters", "build_tools", "compact", "count_closet", "get_items", "label", "score_outfits", "search_closet", "slot_of"]

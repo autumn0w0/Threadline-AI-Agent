@@ -294,6 +294,25 @@ def _swaps_for(outfit: ScoredOutfit, slots: dict[str, list[dict]], by_id: dict[s
     return swaps
 
 
+SLOT_NOUNS = {"top": "tops", "bottom": "bottoms", "shoes": "shoes", "one_piece": "dresses",
+              "outerwear": "outerwear", "accessory": "accessories"}
+
+
+def missing_note(missing: list[str], items: list[dict], ctx: OutfitRequest) -> str:
+    """Say whether a missing slot is empty in the closet or just has nothing that fits this request."""
+    owned = {slot_of(it) for it in items}
+    unfit = [SLOT_NOUNS.get(s, s) for s in missing if s in owned]
+    absent = [SLOT_NOUNS.get(s, s) for s in missing if s not in owned]
+    parts = []
+    if unfit:
+        excluded = any(slot_of(it) in missing and _id(it) in ctx.exclude_item_ids for it in items)
+        why = "you've ruled out the others" if excluded else "they don't fit this request"
+        parts.append(f"None of your {' or '.join(unfit)} can be used here ({why}).")
+    if absent:
+        parts.append(f"Add {', '.join(absent)} to your closet for complete outfits.")
+    return " ".join(parts)
+
+
 def score_outfits(items: list[dict], ctx: OutfitRequest, limit: int = 3) -> ScoringResult:
     """Rank complete (or, for small closets, partial) outfits from the user's own items."""
     ineligible: dict[str, str] = {}
@@ -359,5 +378,5 @@ def score_outfits(items: list[dict], ctx: OutfitRequest, limit: int = 3) -> Scor
 
     note = None
     if picked and all(o.missing_slots for o in picked):
-        note = f"Add {', '.join(sorted({s for o in picked for s in o.missing_slots}))} to your closet for complete outfits."
+        note = missing_note(sorted({s for o in picked for s in o.missing_slots}), items, ctx)
     return ScoringResult(outfits=picked, eligible_count=len(eligible), ineligible=ineligible, note=note)

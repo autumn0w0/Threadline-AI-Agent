@@ -6,6 +6,7 @@ Collections:
   - closet_items  : one document per garment, shared by all users, keyed by user_id
   - closet_drafts : AI suggestions awaiting user confirmation (TTL)
   - recommendation_requests / recommendation_results : outfit requests and the outfits returned
+  - found_items   : items the user is considering, matched against the closet (FR-08, TTL)
 
 LangGraph conversation state (outfit_checkpoints, outfit_checkpoint_writes) is
 created by the MongoDB checkpointer itself.
@@ -144,7 +145,7 @@ RECOMMENDATION_REQUESTS_VALIDATOR = {
             "user_id": {"bsonType": "string"},
             "thread_id": {"bsonType": "string", "description": "LangGraph thread / conversation"},
             "turn": {"bsonType": "int", "minimum": 0},
-            "kind": {"enum": ["recommend", "refine"]},
+            "kind": {"enum": ["recommend", "refine", "match"]},
             "message": {"bsonType": "string"},
             "input": {"bsonType": "object"},
             "parsed": {"bsonType": "object", "description": "OutfitRequest after parse_request"},
@@ -200,12 +201,37 @@ RECOMMENDATION_RESULTS_INDEXES = [
     ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
 ]
 
+# Items the user found and wants to match against their closet (FR-08). Not part of the
+# closet; auto-deleted after 30 days (privacy: we don't keep photos the user didn't save).
+FOUND_ITEMS_VALIDATOR = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["_id", "user_id", "image_ref", "status", "created_at"],
+        "properties": {
+            "_id": {"bsonType": "string", "description": "found_item_id (fnd_...)"},
+            "user_id": {"bsonType": "string"},
+            "image_ref": {"bsonType": "string"},
+            "status": {"enum": ["draft", "confirmed"]},
+            "suggestion": {"bsonType": ["object", "null"]},
+            "category": {"enum": [*CATEGORIES, None]},
+            "attributes": {"bsonType": ["object", "null"]},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+FOUND_ITEMS_INDEXES = [
+    ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
+    ([("created_at", 1)], {"name": "found_ttl", "expireAfterSeconds": int(os.getenv("FOUND_ITEM_TTL_SECONDS", 30 * 86400))}),
+]
+
 COLLECTIONS = {
     "users": (USERS_VALIDATOR, USERS_INDEXES),
     "closet_items": (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
     "closet_drafts": (CLOSET_DRAFTS_VALIDATOR, CLOSET_DRAFTS_INDEXES),
     "recommendation_requests": (RECOMMENDATION_REQUESTS_VALIDATOR, RECOMMENDATION_REQUESTS_INDEXES),
     "recommendation_results": (RECOMMENDATION_RESULTS_VALIDATOR, RECOMMENDATION_RESULTS_INDEXES),
+    "found_items": (FOUND_ITEMS_VALIDATOR, FOUND_ITEMS_INDEXES),
 }
 
 

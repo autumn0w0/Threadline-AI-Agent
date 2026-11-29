@@ -17,7 +17,10 @@ class OutfitState(TypedDict, total=False):
     limit: int                       # outfits to return
     turn: int                        # 0 = first request, 1+ = refines
 
+    found_item: dict[str, Any] | None  # FR-08: an item the user is considering (not owned); every outfit uses it
+
     request: dict[str, Any]          # parsed OutfitRequest
+    new_exclude_item_ids: list[str]  # exclusions added this turn (older ones can be released)
     candidates: list[dict[str, Any]] # compact closet snapshot (owner's items only)
     outfits: list[dict[str, Any]]    # ranked outfits, each with outfit_id, items, scores, swaps
     explanations: list[dict[str, Any]]  # [{outfit_id, summary, reasons, item_ids}]

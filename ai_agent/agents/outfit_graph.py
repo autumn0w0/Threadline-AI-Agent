@@ -6,7 +6,7 @@ Outfit recommendation graph (FR-05, FR-06).
                           +-> END       +-> END  +--- retry ----+   (once; then template reasons)
 
 - parse_request   LLM: free text (+ previous turn) -> OutfitRequest
-- fetch_closet    the user's own items from Mongo
+- fetch_closet    the user's own items from Mongo (+ the found item on a match, FR-08)
 - score           pipelines/outfit_scoring.py, no LLM: top N + swaps
 - stylist         LLM: a short reason per outfit, citing item IDs only
 - grounding_check every ID must be a real item the user owns and belong to that
@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ai_agent.agents import tools
 from ai_agent.agents.state import OutfitState
 from data.schemas import OutfitRequest
+from pipelines.outfit_scoring import SLOT_NOUNS
 from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASONS, SEASON_ALIASES
 from helper.llm.models import get_llm
 from helper.llm.prompts import load_prompt
@@ -41,11 +42,13 @@ PARSE_PROMPT = "outfits/parse_request.jinja"
 STYLIST_PROMPT = "outfits/stylist.jinja"
 MAX_STYLIST_ATTEMPTS = 2   # first try + one retry
 
-ITEM_ID_PATTERN = re.compile(r"\bitm_[A-Za-z0-9_-]+")
+ITEM_ID_PATTERN = re.compile(r"\b(?:itm|fnd)_[A-Za-z0-9_-]+", re.IGNORECASE)   # closet items and found items
 # Garment-only language (PRD 11): no comments on the wearer's body
+# Matched as whole words and never inside hyphenated garment terms ("hip-length", "mid-weight").
 BODY_TERMS = re.compile(
-    r"\b(flatter\w*|slimming|thinner|figure|body[- ]?(type|shape)|curves?|curvy|weight|"
-    r"tummy|belly|hips?|thighs?|plus[- ]size|hides?|hiding|conceal\w*)\b",
+    r"(?<![\w-])(flatter\w*|slimming|slimmer|thinner|taller|figure|body[- ]?(type|shape)|curves?|curvy|"
+    r"weight|tummy|belly|hips?|thighs?|plus[- ]size|petite|hourglass|elongat\w*|lengthen\w*|hides?|hiding|"
+    r"conceal\w*|(your|the wearer'?s?) (legs?|arms?|waist\w*|torso|frame|shape|silhouette|build|height|proportions))(?![\w-])",
     re.IGNORECASE,
 )
 
@@ -73,6 +76,10 @@ def _db(config: RunnableConfig):
 
 def _items_by_id(state: OutfitState) -> dict[str, dict]:
     return {it["item_id"]: it for it in state.get("candidates") or []}
+
+
+def _found_id(state: OutfitState) -> str | None:
+    return (state.get("found_item") or {}).get("item_id")
 
 
 def _outfit_view(outfit: dict, by_id: dict[str, dict]) -> dict:
@@ -142,9 +149,12 @@ def parse_request(state: OutfitState, config: RunnableConfig) -> dict:
         errors.append(f"parse_request failed: {type(e).__name__}")
         parsed = OutfitRequest(**previous) if previous else keyword_request(state["message"])
 
+    # exclusions added this turn; older ones may be released if a slot runs out (see score)
+    before = set((previous or {}).get("exclude_item_ids") or [])
+    new_excludes = [i for i in parsed.exclude_item_ids if i not in before]
     # reset per-turn fields (the checkpointer keeps the previous turn's values)
     return {
-        "request": parsed.model_dump(),
+        "request": parsed.model_dump(), "new_exclude_item_ids": new_excludes,
         "errors": errors, "grounding_errors": [], "stylist_attempts": 0,
         "explanations": [], "note": None, "reason_source": "none",
     }
@@ -157,17 +167,50 @@ def fetch_closet(state: OutfitState, config: RunnableConfig) -> dict:
     # IDs from the parser must be the user's own items; anything else is dropped
     request["keep_item_ids"] = [i for i in request.get("keep_item_ids") or [] if i in owned]
     request["exclude_item_ids"] = [i for i in request.get("exclude_item_ids") or [] if i in owned]
-    update: dict[str, Any] = {"candidates": items, "request": request}
+    found = state.get("found_item")
     if not items:
-        note = "Your closet is empty. Add a few items and I can put outfits together."
-        update.update(outfits=[], note=note, messages=[AIMessage(content=note)])
-    return update
+        note = ("Your closet is empty. Add a few items and I can show what goes with this piece."
+                if found else "Your closet is empty. Add a few items and I can put outfits together.")
+        return {"candidates": [], "request": request, "outfits": [], "note": note,
+                "messages": [AIMessage(content=note)]}
+    if found:  # FR-08: the found item joins the candidates and every outfit is built around it
+        items = [found, *items]
+        request["keep_item_ids"] = [found["item_id"], *request["keep_item_ids"]]
+    return {"candidates": items, "request": request}
+
+
+def _emptied_slots(result, candidates: list[dict], request: dict) -> set[str]:
+    """Core slots every outfit is missing only because the user excluded all the items for it."""
+    if not result.outfits:
+        return set()
+    missing = set.intersection(*(set(o.missing_slots) for o in result.outfits))
+    excluded = set(request.get("exclude_item_ids") or [])
+    return {s for s in missing if any(tools.slot_of(it) == s and it["item_id"] in excluded for it in candidates)}
 
 
 def score(state: OutfitState, config: RunnableConfig) -> dict:
-    result = tools.score_outfits(state["candidates"], state["request"], limit=state.get("limit") or 3)
+    """
+    Score the closet. Exclusions pile up over refines ("swap the shoes" twice), so if
+    they empty a slot, exclusions from earlier turns are released for that slot and the
+    user is told. This turn's exclusions are always respected; if they alone empty the
+    slot, the scoring note says the user ruled out the rest.
+    """
+    candidates, request = state["candidates"], dict(state["request"])
+    limit = state.get("limit") or 3
+    result = tools.score_outfits(candidates, request, limit=limit)
+    released_note = None
+    emptied = _emptied_slots(result, candidates, request)
+    new = set(state.get("new_exclude_item_ids") or [])
+    old_in_slot = {it["item_id"] for it in candidates if tools.slot_of(it) in emptied} - new
+    released = [i for i in request.get("exclude_item_ids") or [] if i in old_in_slot]
+    if released:
+        request["exclude_item_ids"] = [i for i in request["exclude_item_ids"] if i not in old_in_slot]
+        result = tools.score_outfits(candidates, request, limit=limit)
+        nouns = " or ".join(SLOT_NOUNS.get(s, s) for s in sorted(emptied))
+        released_note = f"You've now seen all your {nouns} for this request, so earlier picks are back in."
     outfits = [{"outfit_id": f"o{n}", "rank": n, **o.to_dict()} for n, o in enumerate(result.outfits, start=1)]
-    update: dict[str, Any] = {"outfits": outfits, "note": result.note}
+    note = " ".join(n for n in [released_note, result.note] if n) or None
+    update: dict[str, Any] = {"outfits": outfits, "note": note, "request": request}
     if not outfits:
         update["messages"] = [AIMessage(content=result.note or "I couldn't build an outfit for this request.")]
     logger.info(f"Scored {len(outfits)} outfits from {result.eligible_count} eligible items")
@@ -182,6 +225,7 @@ def stylist(state: OutfitState, config: RunnableConfig) -> dict:
         request=json.dumps({k: v for k, v in state["request"].items() if v}),
         outfits=[_outfit_view(o, by_id) for o in state["outfits"]],
         grounding_errors=state.get("grounding_errors") or [],
+        found_item_id=_found_id(state),
     )
     try:
         out = _chain(prompt, get_llm(structured=StylistOutput, temperature=0.4)).invoke({}, config=config)
@@ -201,7 +245,7 @@ def check_grounding(explanations: list[dict], outfits: list[dict]) -> list[str]:
     problems: list[str] = []
     if not explanations:
         return ["no explanations were returned"]
-    by_outfit = {o["outfit_id"]: set(o["items"].values()) for o in outfits}
+    by_outfit = {o["outfit_id"]: {i.lower() for i in o["items"].values()} for o in outfits}
     seen: set[str] = set()
     for e in explanations:
         oid = e.get("outfit_id")
@@ -214,7 +258,7 @@ def check_grounding(explanations: list[dict], outfits: list[dict]) -> list[str]:
         text = " ".join([e.get("summary") or "", *(e.get("reasons") or [])])
         if not (e.get("summary") or "").strip() or not e.get("reasons"):
             problems.append(f"{oid} needs a summary and at least one reason")
-        cited = set(e.get("item_ids") or []) | set(ITEM_ID_PATTERN.findall(text))
+        cited = {i.lower() for i in [*(e.get("item_ids") or []), *ITEM_ID_PATTERN.findall(text)]}
         foreign = sorted(cited - by_outfit[oid])
         if foreign:
             problems.append(f"{oid} mentions item IDs that are not in it: {', '.join(foreign)}")
@@ -265,6 +309,8 @@ def grounding_check(state: OutfitState, config: RunnableConfig) -> dict:
     # Re-check ownership in the database: items may have been deleted since fetch
     all_ids = [i for o in outfits for i in o["items"].values()]
     owned = {it["item_id"] for it in tools.get_items(_db(config), state["user_id"], all_ids)}
+    if _found_id(state):  # the found item is not in the closet but is allowed in this thread
+        owned.add(_found_id(state))
     kept = [dict(o) for o in outfits if set(o["items"].values()) <= owned]
     if len(kept) < len(outfits):
         logger.warning(f"Dropped {len(outfits) - len(kept)} outfit(s) with items the user no longer owns")
@@ -330,8 +376,12 @@ def thread_config(thread_id: str, db, user_id: str, *, refine: bool) -> Runnable
 
 
 def run_outfit_graph(graph, *, db, user_id: str, thread_id: str, message: str,
-                     limit: int | None = None, refine: bool = False) -> OutfitState:
-    """Run one turn. On refine, the previous state for thread_id is loaded by the checkpointer."""
+                     limit: int | None = None, refine: bool = False,
+                     found_item: dict | None = None) -> OutfitState:
+    """
+    Run one turn. On refine, the previous state for thread_id is loaded by the checkpointer
+    (including any found item). found_item (compact item dict, ID fnd_...) starts a match thread.
+    """
     config = thread_config(thread_id, db, user_id, refine=refine)
     previous = graph.get_state(config).values if refine else {}
     turn = (previous.get("turn", 0) + 1) if previous else 0
@@ -339,4 +389,8 @@ def run_outfit_graph(graph, *, db, user_id: str, thread_id: str, message: str,
         "messages": [HumanMessage(content=message)], "message": message, "user_id": user_id, "turn": turn,
         "limit": limit or previous.get("limit") or 3,
     }
+    if found_item is not None:
+        inputs["found_item"] = found_item
+    elif not refine:
+        inputs["found_item"] = None   # a new thread never inherits a found item
     return graph.invoke(inputs, config=config)

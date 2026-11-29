@@ -11,15 +11,15 @@ lives in the "Threadline AI — Execution Plan" doc.
 | Digital closet (FR-01 to FR-04): upload, AI garment analysis, edit, filter, delete | Done |
 | AI foundation: LangChain models, Langfuse tracing, prompt versions | Done (Phase 1) |
 | Outfit recommendation (FR-05, FR-06) as a LangGraph flow | Done (Phase 2) |
-| Router agent + match a found item (FR-08) | Next (Phase 3) |
+| Router agent (`/chat`) + match a found item (FR-08) | Done (Phase 3) |
 | Feedback, evals, metrics (FR-07) | Planned (Phase 4) |
 | Shopping + inspiration (FR-09, FR-10) | Later (Phase 5) |
 
 ## Project structure
 
 ```text
-ai_agent/     FastAPI app and HTTP routes (/api/v1/health, /api/v1/closet, /api/v1/outfits)
-  agents/     LangGraph flows and their closet tools (outfit_graph.py)
+ai_agent/     FastAPI app and HTTP routes (/api/v1/health, closet, outfits, match, chat)
+  agents/     LangGraph flows, the router and their closet tools (outfit_graph.py, router.py)
 helper/       Settings, logger, DB clients (Mongo, Redis, Weaviate, S3), LLM layer
 pipelines/    Multi-step workflows (garment analysis, outfit scoring, DB/collection creation)
 prompts/      Jinja prompt templates, versioned in Langfuse
@@ -190,6 +190,40 @@ curl -X POST localhost:8000/api/v1/outfits/<thread_id>/refine -H "X-User-Id: use
 
 After pulling Phase 2, re-run `python pipelines/db_creation.py` (new collections) and
 `python -m scripts.sync_prompts` (new prompts).
+
+## Match a found item + router (Phase 3)
+
+**Match (FR-08):** show how a piece the user found works with their closet. The found
+item is never added to the closet; it lives in `found_items` (deleted after 30 days) and
+in the thread's saved state.
+
+```text
+POST /match/upload-url        -> found_item_id (fnd_...) + S3 upload URL; the app PUTs the photo
+POST /match/{id}/analyze      -> AI-suggested attributes for the user to confirm
+POST /match/{id}/outfits      -> confirmed details (+ optional message) -> outfits, each built around it
+POST /outfits/{thread_id}/refine  -> "more formal", "swap the shoes" on that match thread
+GET / DELETE /match/{id}      -> view / delete the found item and its photo
+```
+
+It reuses the outfit graph: the found item joins the candidates as a kept item, the
+grounding check allows its ID, the stylist is told the user doesn't own it, and
+response items carry `owned: false`. Product links are not supported yet; they need an
+approved product source (FR-09, Phase 5).
+
+**Router (`POST /chat`):** one entry point for the app. Clear messages are routed by
+rules (no LLM); only unclear ones go to the LLM (`prompts/router/route.jinja`), and if
+that fails the rules' best guess is used. `route_source` in the response says which.
+
+| Intent | Example | Runs |
+| --- | --- | --- |
+| `recommend` | "what should I wear to a wedding?" | outfit graph, new thread |
+| `refine` | "swap the shoes" + `thread_id` | outfit graph, same thread |
+| `match` | any message + a confirmed `found_item_id` | outfit graph around the found item |
+| `closet_query` | "how many black tops do I have?" | closet search; answer built from results, no LLM |
+| `other` | "hi" | what the assistant can do |
+
+After pulling Phase 3, re-run `python pipelines/db_creation.py` (new `found_items`
+collection, `match` request kind) and `python -m scripts.sync_prompts` (new router prompt).
 
 ## Tests
 
