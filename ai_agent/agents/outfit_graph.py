@@ -30,6 +30,7 @@ from ai_agent.agents import tools
 from ai_agent.agents.state import OutfitState
 from data.schemas import OutfitRequest
 from pipelines.outfit_scoring import SLOT_NOUNS
+from pipelines.personalization import build_profile
 from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASONS, SEASON_ALIASES
 from helper.llm.models import get_llm
 from helper.llm.prompts import load_prompt
@@ -173,8 +174,12 @@ def fetch_closet(state: OutfitState, config: RunnableConfig) -> dict:
                 if found else "Your closet is empty. Add a few items and I can put outfits together.")
         return {"candidates": [], "request": request, "outfits": [], "note": note,
                 "messages": [AIMessage(content=note)]}
+    # FR-07: feedback + saved preferences. The request always wins over saved preferences.
+    profile = build_profile(_db(config), state["user_id"])
+    request = profile.apply_to_request(request)
+    items = profile.annotate(items)
     if found:  # FR-08: the found item joins the candidates and every outfit is built around it
-        items = [found, *items]
+        items = [*profile.annotate([found]), *items]
         request["keep_item_ids"] = [found["item_id"], *request["keep_item_ids"]]
     return {"candidates": items, "request": request}
 
@@ -276,6 +281,7 @@ SUB_SCORE_REASONS = {
     "formality": "The pieces match the dress code",
     "pattern": "Patterns are balanced, so nothing competes",
     "style": "The pieces share the same style",
+    "personal": "It leans on pieces you've liked or worn before",
 }
 
 

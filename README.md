@@ -12,7 +12,7 @@ lives in the "Threadline AI — Execution Plan" doc.
 | AI foundation: LangChain models, Langfuse tracing, prompt versions | Done (Phase 1) |
 | Outfit recommendation (FR-05, FR-06) as a LangGraph flow | Done (Phase 2) |
 | Router agent (`/chat`) + match a found item (FR-08) | Done (Phase 3) |
-| Feedback, evals, metrics (FR-07) | Planned (Phase 4) |
+| Feedback, evals, metrics (FR-07) | In progress (Phase 4): feedback API, preferences, personal ranking, router eval done |
 | Shopping + inspiration (FR-09, FR-10) | Later (Phase 5) |
 
 ## Project structure
@@ -251,6 +251,23 @@ curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Cont
 
 After pulling, re-run `python pipelines/db_creation.py` (new `feedback_events` collection,
 updated `users` validator).
+
+## Personal ranking (Phase 4, FR-07)
+
+`pipelines/personalization.py` turns each user's feedback (`feedback_events`: wear, save,
+like, skip, dislike, swap) and saved preferences (`users.preferences`) into an **affinity**
+per closet item, from -1 to 1. Older events count less: an event loses half its weight every
+30 days.
+
+- The scorer adds a `personal` sub-score (weight 0.25, the rule weights share the other 0.75).
+  One disliked piece pulls an outfit down in full; liked pieces count on average.
+- Saved `avoid_colors` become hard filters, and saved colours and styles fill in what a
+  request leaves open. What the user asks for now always wins.
+- A user with no feedback and no preferences gets exactly the rule ranking.
+- The 0.25 weight is a starting value: enough for 2–3 consistent signals to reorder close
+  outfits, not enough to override a clear rule gap (both cases are in
+  `test/test_personalization.py`). Tune it with a replay eval once real feedback exists.
+- Results now store each outfit's offered swaps (`recommendation_results.outfits[].swaps`).
 
 ## Tests
 
