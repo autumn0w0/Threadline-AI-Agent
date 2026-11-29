@@ -5,13 +5,15 @@ Feedback on a recommendation (FR-07).
 
 Each call stores one event in feedback_events (what the ranking learns from) and
 adds a short entry to recommendation_results.feedback. "wear" also bumps
-times_worn / last_worn_at on the owned items of that outfit. Only the user who
-got the result can send feedback on it; anyone else gets a 404.
+times_worn / last_worn_at on the owned items of that outfit. A second "wear" on the
+same outfit of the same result within WEAR_DEDUPE_WINDOW (a double tap) is not counted
+again: it returns the first event with 200 instead of 201. Only the user who got the
+result can send feedback on it; anyone else gets a 404.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pymongo.database import Database
 
 from ai_agent.api.deps import get_current_user_id, get_db
@@ -24,12 +26,14 @@ router = APIRouter(prefix="/outfits/results", tags=["feedback"])
 
 EVENTS = "feedback_events"
 ITEMS = "closet_items"
+WEAR_DEDUPE_WINDOW = timedelta(hours=12)
 
 
 @router.post("/{result_id}/feedback", response_model=FeedbackOut, status_code=status.HTTP_201_CREATED)
 def send_feedback(
     result_id: str,
     body: FeedbackRequest,
+    response: Response,
     user_id: str = Depends(get_current_user_id),
     db: Database = Depends(get_db),
 ):
@@ -57,6 +61,18 @@ def send_feedback(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "item_id is not in that slot")
 
     now = datetime.now(timezone.utc)
+    if body.action == "wear":
+        earlier = db[EVENTS].find_one(
+            {"user_id": user_id, "result_id": result_id, "outfit_id": body.outfit_id, "action": "wear",
+             "created_at": {"$gte": now - WEAR_DEDUPE_WINDOW}},
+            sort=[("created_at", -1)],
+        )
+        if earlier:
+            response.status_code = status.HTTP_200_OK
+            return FeedbackOut(feedback_id=earlier["_id"], result_id=result_id, outfit_id=body.outfit_id,
+                               action="wear", slot=earlier.get("slot"), item_id=earlier.get("item_id"),
+                               created_at=earlier["created_at"])
+
     feedback_id = f"fbk_{uuid.uuid4().hex[:20]}"
     db[EVENTS].insert_one({
         "_id": feedback_id, "user_id": user_id, "thread_id": result["thread_id"],

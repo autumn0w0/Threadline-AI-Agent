@@ -241,7 +241,8 @@ curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Cont
   user's own closet items.
 - Each call stores one document in `feedback_events` and adds a short entry to
   `recommendation_results.feedback`. `wear` also increments `times_worn` and sets `last_worn_at`
-  on the outfit's owned items.
+  on the outfit's owned items; a second `wear` on the same outfit within 12 hours returns the first
+  event with 200 and is not counted again.
 - Preferences live in `users.preferences`: `preferred_colors`, `avoid_colors` (normalised with
   `data/taxonomy.py`; unknown colours are a 422), `preferred_styles`, `avoid_styles`,
   `comfort` / `modesty` (`low|medium|high`), `trend_appetite` (`classic|balanced|trend_forward`),

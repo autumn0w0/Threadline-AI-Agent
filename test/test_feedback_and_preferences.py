@@ -62,12 +62,36 @@ def test_item_level_dislike(client, db):
 def test_wear_bumps_owned_items_only(client, db):
     _seed(db, found_item_id="fnd_abc")
     assert _post(client, {"outfit_id": "o1", "action": "wear"}).status_code == 201
-    assert _post(client, {"outfit_id": "o1", "action": "wear"}).status_code == 201
     for i in ("itm_top", "itm_bottom", "itm_shoes"):
         doc = db.closet_items.find_one({"_id": i})
-        assert doc["times_worn"] == 2 and doc["last_worn_at"] is not None
+        assert doc["times_worn"] == 1 and doc["last_worn_at"] is not None
     assert db.closet_items.find_one({"_id": "itm_alt"})["times_worn"] == 0
     assert db.feedback_events.find_one()["found_item_id"] == "fnd_abc"
+
+
+def test_double_wear_counts_once(client, db):
+    _seed(db)
+    first = _post(client, {"outfit_id": "o1", "action": "wear"})
+    again = _post(client, {"outfit_id": "o1", "action": "wear"})
+    assert first.status_code == 201 and again.status_code == 200
+    assert again.json()["feedback_id"] == first.json()["feedback_id"]
+    assert db.feedback_events.count_documents({"action": "wear"}) == 1
+    assert len(db.recommendation_results.find_one({"_id": "res_1"})["feedback"]) == 1
+    assert db.closet_items.find_one({"_id": "itm_top"})["times_worn"] == 1
+    # other actions are not deduplicated
+    assert _post(client, {"outfit_id": "o1", "action": "like"}).status_code == 201
+    assert _post(client, {"outfit_id": "o1", "action": "like"}).status_code == 201
+
+
+def test_wear_counts_again_after_window(client, db):
+    from datetime import timedelta
+    from ai_agent.api.routes.feedback import WEAR_DEDUPE_WINDOW
+    _seed(db)
+    first = _post(client, {"outfit_id": "o1", "action": "wear"}).json()
+    db.feedback_events.update_one({"_id": first["feedback_id"]}, {"$set": {
+        "created_at": datetime.now(timezone.utc) - WEAR_DEDUPE_WINDOW - timedelta(minutes=1)}})
+    assert _post(client, {"outfit_id": "o1", "action": "wear"}).status_code == 201
+    assert db.closet_items.find_one({"_id": "itm_top"})["times_worn"] == 2
 
 
 def test_swap_to_owned_item(client, db):
