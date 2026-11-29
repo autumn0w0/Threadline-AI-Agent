@@ -278,3 +278,11 @@ def test_missing_note_tells_unfit_from_absent():
     items = [{"item_id": "itm_s", "category": "footwear"}]
     assert "None of your shoes" in missing_note(["shoes"], items, og.OutfitRequest())
     assert missing_note(["shoes"], [], og.OutfitRequest()) == "Add shoes to your closet for complete outfits."
+
+
+@pytest.mark.parametrize("text,flagged", [("A taller heel adds polish.", False), ("A slimmer fit trouser.", False),
+                                          ("It makes you look taller and slimmer.", True)])
+def test_taller_slimmer_only_flagged_about_the_wearer(text, flagged):
+    outfits = [{"outfit_id": "o1", "items": {"top": "itm_a"}}]
+    problems = og.check_grounding([{"outfit_id": "o1", "summary": "s", "reasons": [text], "item_ids": ["itm_a"]}], outfits)
+    assert bool(problems) is flagged

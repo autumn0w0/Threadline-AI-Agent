@@ -46,7 +46,7 @@ ITEM_ID_PATTERN = re.compile(r"\b(?:itm|fnd)_[A-Za-z0-9_-]+", re.IGNORECASE)   #
 # Garment-only language (PRD 11): no comments on the wearer's body
 # Matched as whole words and never inside hyphenated garment terms ("hip-length", "mid-weight").
 BODY_TERMS = re.compile(
-    r"(?<![\w-])(flatter\w*|slimming|slimmer|thinner|taller|figure|body[- ]?(type|shape)|curves?|curvy|"
+    r"(?<![\w-])(flatter\w*|slimming|(look|looks|looking|appear|seem)( a bit| much)? (slimmer|thinner|taller)|figure|body[- ]?(type|shape)|curves?|curvy|"
     r"weight|tummy|belly|hips?|thighs?|plus[- ]size|petite|hourglass|elongat\w*|lengthen\w*|hides?|hiding|"
     r"conceal\w*|(your|the wearer'?s?) (legs?|arms?|waist\w*|torso|frame|shape|silhouette|build|height|proportions))(?![\w-])",
     re.IGNORECASE,
