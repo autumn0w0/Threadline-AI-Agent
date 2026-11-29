@@ -55,7 +55,7 @@ export function OutfitCard({ outfit, resultId, explained }: {
           <button type="button" className="text-sm text-accent" aria-expanded={open} onClick={() => setShowWhy(!open)}>
             {open ? "Hide details" : "Details"}
           </button>
-          {open && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+          {open && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">{reasons.map((r, i) => <li key={`${i}:${r}`}>{r}</li>)}</ul>}
         </div>
       )}
       {outfit.swaps.length > 0 && (
@@ -105,7 +105,7 @@ export function RecommendationView({ rec }: { rec: { outfits: Outfit[]; result_i
       setExplained(Object.fromEntries(out.outfits.map((o) => [o.outfit_id, { summary: o.summary, reasons: o.reasons }])));
       if (out.reason_source !== "llm") setError("The stylist is unavailable right now, so these are the short reasons.");
     } catch (e) {
-      setError((e as Error).message);
+      setError(`${(e as Error).message} Showing the short reasons.`);   // template reasons stay on the cards
     } finally {
       setBusy(false);
     }
@@ -118,7 +118,9 @@ export function RecommendationView({ rec }: { rec: { outfits: Outfit[]; result_i
       {canExplain && (
         <button type="button" disabled={busy} onClick={explain}
                 className="min-h-9 rounded-full border border-accent px-3 text-sm text-accent disabled:opacity-50">
-          {busy ? "Asking the stylist…" : "✨ Why these outfits?"}
+          {busy
+            ? <span className="flex items-center gap-2"><span aria-hidden="true" className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />Asking the stylist…</span>
+            : "✨ Why these outfits?"}
         </button>
       )}
       {error && <p role="status" className="text-sm text-muted">{error}</p>}
