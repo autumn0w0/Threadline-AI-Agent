@@ -225,3 +225,26 @@ def test_chat_other_and_bad_context(api, llm):
     assert api.post("/api/v1/chat", headers=H, json={"message": "hi"}).json()["intent"] == "other"
     assert api.post("/api/v1/chat", headers=H, json={"message": "x", "thread_id": "thr_nope"}).status_code == 404
     assert api.post("/api/v1/chat", headers=H, json={"message": "x", "found_item_id": "fnd_nope"}).status_code == 404
+
+
+def test_closet_answer_total_is_not_capped(api, closet_db):
+    from fake_closet import item
+    closet_db.closet_items.insert_many([item(f"itm_extra_{n}", "top", "t-shirt", ["white"], "casual") for n in range(20)])
+    r = api.post("/api/v1/chat", headers=H, json={"message": "How many tops do I have?"}).json()
+    assert r["closet"]["total"] == 24 and len(r["closet"]["items"]) == 12 and r["text"] == "You have 24 tops."
+
+
+def test_confirmed_found_item_cannot_be_reanalysed(api, closet_db, monkeypatch):
+    monkeypatch.setattr(match_route, "analyze_garment", lambda *a, **k: GarmentSuggestion(category="top", type="shirt"))
+    up = _upload_found(api)
+    fid = up["item_id"]
+    api.post(f"/api/v1/match/{fid}/analyze", headers=H, json={"image_ref": up["image_ref"]})
+    api.post(f"/api/v1/match/{fid}/outfits", headers=H, json={"category": "top", "type": "shirt"})
+    r = api.post(f"/api/v1/match/{fid}/analyze", headers=H, json={"image_ref": up["image_ref"]})
+    assert r.status_code == 409
+
+
+@pytest.mark.parametrize("text", ["A shorter hem keeps it light.", "The relaxed silhouette of the coat works here."])
+def test_garment_shape_words_are_allowed(text):
+    outfits = [{"outfit_id": "o1", "items": {"top": "itm_a"}}]
+    assert og.check_grounding([{"outfit_id": "o1", "summary": "s", "reasons": [text], "item_ids": ["itm_a"]}], outfits) == []

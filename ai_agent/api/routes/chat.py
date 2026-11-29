@@ -37,24 +37,31 @@ def _recommendation_text(rec: RecommendationOut) -> str:
     return "\n".join(lines) or "I couldn't build an outfit for this request."
 
 
-def _describe_filters(d: RouteDecision) -> str:
+NOUNS = {  # category -> (singular, plural)
+    "top": ("top", "tops"), "bottom": ("bottom", "bottoms"), "outerwear": ("outerwear piece", "outerwear pieces"),
+    "footwear": ("pair of shoes", "pairs of shoes"), "dress": ("dress", "dresses"),
+    "accessory": ("accessory", "accessories"),
+}
+
+
+def _describe_filters(d: RouteDecision, count: int = 2) -> str:
     words = [w for w in [d.formality, d.season, d.color] if w]
-    noun = {"top": "tops", "bottom": "bottoms", "outerwear": "outerwear pieces", "footwear": "pairs of shoes",
-            "dress": "dresses", "accessory": "accessories"}.get(d.category or "", "items")
-    return " ".join([*words, noun])
+    singular, plural = NOUNS.get(d.category or "", ("item", "items"))
+    return " ".join([*words, singular if count == 1 else plural])
 
 
 def closet_answer(db: Database, user_id: str, decision: RouteDecision) -> ClosetAnswer:
     filters = decision.filters()
-    items = tools.search_closet(db, user_id, filters)
-    what = _describe_filters(decision)
-    if not items:
-        text = f"You don't have any {what} in your closet yet." if what != "items" else "Your closet is empty."
+    items = tools.search_closet(db, user_id, filters, limit=CLOSET_ANSWER_ITEMS)
+    total = tools.count_closet(db, user_id, filters)   # not capped by the search limit
+    unfiltered = not any(filters.model_dump().values())
+    if not total:
+        text = "Your closet is empty." if unfiltered else f"You don't have any {_describe_filters(decision)} in your closet yet."
     else:
-        text = f"You have {len(items)} {what}" + (" in your closet." if what == "items" else ".")
+        text = f"You have {total} {_describe_filters(decision, total)}" + (" in your closet." if unfiltered else ".")
     urls: dict[str, str | None] = {}
-    shown = [item_out(it, tools.slot_of(it) or it.get("category") or "", urls) for it in items[:CLOSET_ANSWER_ITEMS]]
-    return ClosetAnswer(text=text, total=len(items), items=shown)
+    shown = [item_out(it, tools.slot_of(it) or it.get("category") or "", urls) for it in items]
+    return ClosetAnswer(text=text, total=total, items=shown)
 
 
 @router.post("", response_model=ChatResponse)

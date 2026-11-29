@@ -10,6 +10,8 @@ CATEGORIES = ["top", "bottom", "outerwear", "footwear", "dress", "accessory"]
 Category = Literal["top", "bottom", "outerwear", "footwear", "dress", "accessory"]
 
 CATEGORY_ALIASES = {
+    "dress shoes": "footwear", "dress shoe": "footwear", "dress boots": "footwear", "dress shirt": "top",
+    "dress pants": "bottom", "dress trousers": "bottom",
     "shirt": "top", "t-shirt": "top", "tshirt": "top", "tee": "top", "blouse": "top",
     "sweater": "top", "jumper": "top", "hoodie": "top", "sweatshirt": "top",
     "polo": "top", "tank top": "top", "cardigan": "top", "tops": "top",

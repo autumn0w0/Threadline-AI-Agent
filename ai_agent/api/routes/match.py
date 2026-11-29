@@ -91,9 +91,11 @@ def analyze_found_item(
 ):
     if not found_item_id.startswith("fnd_") or not s3.image_ref_belongs_to(body.image_ref, user_id, found_item_id):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "image_ref does not match this user and item")
-    existing = db[FOUND].find_one({"_id": found_item_id}, {"user_id": 1})
+    existing = db[FOUND].find_one({"_id": found_item_id}, {"user_id": 1, "status": 1})
     if existing and existing["user_id"] != user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Found item not found")
+    if existing and existing["status"] == "confirmed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Already confirmed; upload a new photo to match another item")
     if not s3.image_exists(body.image_ref):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Image not uploaded yet")
     if s3.image_size(body.image_ref) > settings.max_image_bytes:

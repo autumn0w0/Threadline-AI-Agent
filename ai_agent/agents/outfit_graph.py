@@ -41,11 +41,13 @@ PARSE_PROMPT = "outfits/parse_request.jinja"
 STYLIST_PROMPT = "outfits/stylist.jinja"
 MAX_STYLIST_ATTEMPTS = 2   # first try + one retry
 
-ITEM_ID_PATTERN = re.compile(r"\b(?:itm|fnd)_[A-Za-z0-9_-]+")   # closet items and found items
+ITEM_ID_PATTERN = re.compile(r"\b(?:itm|fnd)_[A-Za-z0-9_-]+", re.IGNORECASE)   # closet items and found items
 # Garment-only language (PRD 11): no comments on the wearer's body
+# Matched as whole words and never inside hyphenated garment terms ("hip-length", "mid-weight").
 BODY_TERMS = re.compile(
-    r"\b(flatter\w*|slimming|thinner|figure|body[- ]?(type|shape)|curves?|curvy|weight|"
-    r"tummy|belly|hips?|thighs?|plus[- ]size|hides?|hiding|conceal\w*)\b",
+    r"(?<![\w-])(flatter\w*|slimming|slimmer|thinner|taller|figure|body[- ]?(type|shape)|curves?|curvy|"
+    r"weight|tummy|belly|hips?|thighs?|plus[- ]size|petite|hourglass|elongat\w*|lengthen\w*|hides?|hiding|"
+    r"conceal\w*|(your|the wearer'?s?) (legs?|arms?|waist\w*|torso|frame|shape|silhouette|build|height|proportions))(?![\w-])",
     re.IGNORECASE,
 )
 
@@ -211,7 +213,7 @@ def check_grounding(explanations: list[dict], outfits: list[dict]) -> list[str]:
     problems: list[str] = []
     if not explanations:
         return ["no explanations were returned"]
-    by_outfit = {o["outfit_id"]: set(o["items"].values()) for o in outfits}
+    by_outfit = {o["outfit_id"]: {i.lower() for i in o["items"].values()} for o in outfits}
     seen: set[str] = set()
     for e in explanations:
         oid = e.get("outfit_id")
@@ -224,7 +226,7 @@ def check_grounding(explanations: list[dict], outfits: list[dict]) -> list[str]:
         text = " ".join([e.get("summary") or "", *(e.get("reasons") or [])])
         if not (e.get("summary") or "").strip() or not e.get("reasons"):
             problems.append(f"{oid} needs a summary and at least one reason")
-        cited = set(e.get("item_ids") or []) | set(ITEM_ID_PATTERN.findall(text))
+        cited = {i.lower() for i in [*(e.get("item_ids") or []), *ITEM_ID_PATTERN.findall(text)]}
         foreign = sorted(cited - by_outfit[oid])
         if foreign:
             problems.append(f"{oid} mentions item IDs that are not in it: {', '.join(foreign)}")

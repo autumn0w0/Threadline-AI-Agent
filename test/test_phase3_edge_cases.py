@@ -195,7 +195,6 @@ def test_empty_and_too_long_messages_rejected(api):
     assert api.post("/api/v1/chat", headers=H, json={}).status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-1: whitespace-only message passes validation and reaches the LLM router")
 def test_whitespace_only_message_rejected(api, llm):
     r = api.post("/api/v1/chat", headers=H, json={"message": "   \n\t "})
     assert r.status_code == 422
@@ -207,14 +206,12 @@ def test_long_refine_with_thread_goes_to_llm():
     assert rule_route(msg, has_thread=True, has_found_item=False) is None
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-2: OUTFIT_WORDS 'date'/'work'/'look' send non-outfit questions to recommend")
 @pytest.mark.parametrize("msg", ["What is the date today?", "Does the app work offline?", "Can you look at my closet?"])
 def test_non_outfit_questions_are_not_recommend(msg):
     d = rule_route(msg, **NO_CTX)
     assert d is None or d.intent != "recommend"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-3: 'dress shoes' is read as category dress, not footwear")
 def test_dress_shoes_filter_is_footwear():
     assert keyword_filters("how many dress shoes do I have")["category"] == "footwear"
 
@@ -229,7 +226,6 @@ def test_found_item_with_thread_becomes_refine(llm):
     assert route("hmm what about this", has_thread=True, has_found_item=True)[0].intent == "refine"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-4: closet answer says 'You have 1 tops.'")
 def test_closet_answer_singular(api, closet_db):
     r = api.post("/api/v1/chat", headers=H, json={"message": "how many dresses do I have?"}).json()
     assert r["closet"]["total"] == 1
@@ -269,7 +265,6 @@ def test_foreign_id_in_item_ids_list_is_flagged():
     assert any("fnd_zzz" in p for p in problems)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-5: upper-case IDs (FND_/ITM_) slip past ITEM_ID_PATTERN")
 def test_uppercase_foreign_id_is_flagged():
     assert check_grounding(_expl("Swap in FND_OTHER."), OUTFITS)
 
@@ -282,7 +277,6 @@ def test_body_language_is_flagged(text):
     assert any("body" in p for p in check_grounding(_expl(text), OUTFITS))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-6: body comments without the listed words pass the check")
 @pytest.mark.parametrize("text", [
     "It makes your legs look longer.", "Great for a petite frame.", "It elongates your silhouette.",
     "Ideal for an hourglass shape.", "It makes you look taller and slimmer.",
@@ -291,7 +285,6 @@ def test_body_language_variants_are_flagged(text):
     assert any("body" in p for p in check_grounding(_expl(text), OUTFITS))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-7: garment words 'hip-length' / 'mid-weight' are flagged as body language")
 @pytest.mark.parametrize("text", ["A hip-length jacket keeps it neat.", "The mid-weight wool suits autumn."])
 def test_garment_terms_are_not_body_language(text):
     assert check_grounding(_expl(text), OUTFITS) == []

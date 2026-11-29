@@ -302,6 +302,11 @@ Intent = Literal["recommend", "refine", "match", "closet_query", "other"]
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v   # whitespace-only -> "" -> 422
     thread_id: str | None = None         # continue an outfit / match conversation
     found_item_id: str | None = None     # a confirmed found item to match against the closet
     limit: int | None = Field(default=None, ge=1, le=5)

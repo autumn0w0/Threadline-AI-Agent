@@ -74,8 +74,9 @@ CLOSET_QUESTION = re.compile(
     r"\b(how many|do i (have|own)|have i got|show( me)? (all )?my|list (all )?my|what .{0,30}\b(do i (have|own)|are in my (closet|wardrobe))|"
     r"count my)\b", re.I)
 OUTFIT_WORDS = re.compile(
-    r"\b(wear|outfit|outfits|look|dress (up|down|for)|style me|put together|go with|goes with|pair|match|"
-    r"occasion|wedding|interview|dinner|party|date|office|work|meeting|trip|holiday|vacation|brunch|event)\b", re.I)
+    r"\b(wear|outfit|outfits|(a|the|this|my) look\b(?! at)|dress (up|down|for)|style me|put together|go with|goes with|pair|match|"
+    r"occasion|wedding|interview|dinner|party|date night|on a date|first date|office|(for|to|at) work|"
+    r"work (party|event|dinner|meeting|trip)|meeting|trip|holiday|vacation|brunch|event)\b", re.I)
 REFINE_WORDS = re.compile(
     r"\b(swap|change|replace|instead|another|different|more|less|without|no |keep|but|other)\b", re.I)
 
