@@ -12,7 +12,7 @@ lives in the "Threadline AI — Execution Plan" doc.
 | AI foundation: LangChain models, Langfuse tracing, prompt versions | Done (Phase 1) |
 | Outfit recommendation (FR-05, FR-06) as a LangGraph flow | Done (Phase 2) |
 | Router agent (`/chat`) + match a found item (FR-08) | Done (Phase 3) |
-| Feedback, evals, metrics (FR-07) | Planned (Phase 4) |
+| Feedback, evals, metrics (FR-07) | In progress (Phase 4): feedback API, preferences, personal ranking, router eval done |
 | Shopping + inspiration (FR-09, FR-10) | Later (Phase 5) |
 
 ## Project structure
@@ -224,6 +224,73 @@ that fails the rules' best guess is used. `route_source` in the response says wh
 
 After pulling Phase 3, re-run `python pipelines/db_creation.py` (new `found_items`
 collection, `match` request kind) and `python -m scripts.sync_prompts` (new router prompt).
+
+## Feedback + preferences (Phase 4, backend)
+
+```bash
+# feedback on one outfit of a result (owner only; 404 otherwise)
+curl -X POST localhost:8000/api/v1/outfits/results/<result_id>/feedback -H "X-User-Id: user_1" \
+  -H "Content-Type: application/json" -d '{"outfit_id": "<outfit_id>", "action": "like"}'
+
+# preferences: every field optional; PUT replaces the whole set
+curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Content-Type: application/json" \
+  -d '{"preferred_colors": ["navy"], "avoid_styles": ["boho"], "comfort": "high", "locale": "en-GB"}'
+```
+
+- `action` is one of `like`, `dislike`, `save`, `wear`, `skip`, `swap`. `slot` / `item_id` narrow it
+  to one piece and must belong to that outfit. `swap` needs both, and `item_id` must be one of the
+  user's own closet items. The event's `offered` is `true` when that piece was one of the swaps
+  we showed for that slot, and `false` when the user picked it themselves.
+- Each call stores one document in `feedback_events` and adds a short entry to
+  `recommendation_results.feedback`. `wear` also increments `times_worn` and sets `last_worn_at`
+  on the outfit's owned items; a second `wear` on the same outfit within 12 hours returns the first
+  event with 200 and is not counted again.
+- Preferences live in `users.preferences`: `preferred_colors`, `avoid_colors` (normalised with
+  `data/taxonomy.py`; unknown colours are a 422), `preferred_styles`, `avoid_styles`,
+  `comfort` / `modesty` (`low|medium|high`), `trend_appetite` (`classic|balanced|trend_forward`),
+  `locale` (e.g. `en-GB`). A value can't be both preferred and avoided.
+- CORS: browser origins allowed to call the API come from `CORS_ALLOWED_ORIGINS` in `.env`
+  (comma-separated; default `http://localhost:3001`, since Langfuse uses 3000).
+
+After pulling, re-run `python pipelines/db_creation.py` (new `feedback_events` collection,
+updated `users` validator).
+
+Found-item photos now live under `found/{user_id}/` and closet photos under `closet/{user_id}/`.
+`POST /api/v1/match/{id}/save-to-closet` turns a confirmed found item into a closet item and
+copies its photo, so deleting one never deletes the other. Found photos expire through an
+S3 lifecycle rule: see [`setup/s3/README.md`](setup/s3/README.md). It is not applied automatically.
+
+## LLM on demand (Phase 4)
+
+Most outfit requests now make no or one LLM call (docs/recommendation_engine.md, step 1):
+
+| Request | Parser LLM | Stylist LLM |
+| --- | --- | --- |
+| `POST /outfits/recommend` with chips only (`occasion`, `formality`, `season`, `weather_context`, `style_preferences`, no `message`) | no (`parse_source: structured`) | no |
+| any request with free text (`message`, refine, chat, match) | yes (keyword fallback if it fails) | no |
+| any of the above with `"explain": true` | as above | yes (`reason_source: llm`) |
+| `POST /outfits/results/{result_id}/explain` ("why this outfit?") | no | yes, once; later calls return the stored reasons |
+
+By default the reasons are templates built from the sub-scores (`reason_source: template`). The
+`/explain` endpoint grounding-checks the stylist's answer (one retry, then templates), stores the
+reasons on the result and skips outfits whose items were deleted since.
+
+## Personal ranking (Phase 4, FR-07)
+
+`pipelines/personalization.py` turns each user's feedback (`feedback_events`: wear, save,
+like, skip, dislike, swap) and saved preferences (`users.preferences`) into an **affinity**
+per closet item, from -1 to 1. Older events count less: an event loses half its weight every
+30 days.
+
+- The scorer adds a `personal` sub-score (weight 0.25, the rule weights share the other 0.75).
+  One disliked piece pulls an outfit down in full; liked pieces count on average.
+- Saved `avoid_colors` become hard filters, and saved colours and styles fill in what a
+  request leaves open. What the user asks for now always wins.
+- A user with no feedback and no preferences gets exactly the rule ranking.
+- The 0.25 weight is a starting value: enough for 2–3 consistent signals to reorder close
+  outfits, not enough to override a clear rule gap (both cases are in
+  `test/test_personalization.py`). Tune it with a replay eval once real feedback exists.
+- Results now store each outfit's offered swaps (`recommendation_results.outfits[].swaps`).
 
 ## Tests
 

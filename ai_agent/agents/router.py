@@ -76,7 +76,17 @@ CLOSET_QUESTION = re.compile(
 OUTFIT_WORDS = re.compile(
     r"\b(wear|outfit|outfits|(a|the|this|my) look\b(?! at)|dress (up|down|for)|style me|put together|go with|goes with|pair|match|"
     r"occasion|wedding|interview|dinner|party|date night|on a date|first date|office|(for|to|at) work|"
-    r"work (party|event|dinner|meeting|trip)|meeting|trip|holiday|vacation|brunch|event)\b", re.I)
+    r"work (party|event|dinner|meeting|trip)|meeting|trip|holiday|vacation|brunch|event|gala|"
+    r"put (it |something |them |an outfit )?together)\b", re.I)
+# Not about clothes even if an outfit word appears ("is this outfit app free?", "a restaurant for dinner")
+OFF_TOPIC = re.compile(
+    r"\b(app|account|password|subscription|price|pricing|free|offline|settings|restaurant|recipe|movie|"
+    r"book|hotel|ticket|calories|poem|weather in)\b", re.I)
+CLOSET_NOUNS = re.compile(r"\b(closet|wardrobe|clothes|clothing|items?|pieces?|pairs?|things|stuff|anything)\b", re.I)
+NEW_REQUEST = re.compile(r"\b(forget (that|it)|new question|start over|instead\?|what (should|do|can) i wear|what to wear)\b", re.I)
+# a named occasion while a thread is open may be a new request ("what about the party on Friday, but casual")
+OCCASIONS = re.compile(r"\b(wedding|interview|dinner|party|date night|first date|meeting|trip|holiday|vacation|brunch|"
+                       r"event|gala|funeral|graduation|concert|gym|hike|hiking|beach)\b", re.I)
 REFINE_WORDS = re.compile(
     r"\b(swap|change|replace|instead|another|different|more|less|without|no |keep|but|other)\b", re.I)
 
@@ -110,13 +120,20 @@ def keyword_filters(message: str) -> dict:
 def rule_route(message: str, *, has_thread: bool, has_found_item: bool) -> RouteDecision | None:
     """A decision when the message is clear enough, else None (ask the LLM)."""
     text = message.strip()
-    asks_closet, asks_outfit = bool(CLOSET_QUESTION.search(text)), bool(OUTFIT_WORDS.search(text))
+    if OFF_TOPIC.search(text):        # unclear by rules; the LLM tells "other" from a real request
+        return None
+    asks_outfit = bool(OUTFIT_WORDS.search(text))
+    filters = keyword_filters(text)
+    # a closet question must name clothes ("how many calories..." is not one)
+    asks_closet = bool(CLOSET_QUESTION.search(text)) and (any(filters.values()) or bool(CLOSET_NOUNS.search(text)))
     if asks_closet and asks_outfit:   # "do I have anything to wear to a wedding?" -> let the LLM decide
         return None
     if asks_closet:
-        return RouteDecision(intent="closet_query", **keyword_filters(text))
+        return RouteDecision(intent="closet_query", **filters)
     if has_found_item and not has_thread:
         return RouteDecision(intent="match")
+    if has_thread and (NEW_REQUEST.search(text) or OCCASIONS.search(text)):   # maybe a new request -> LLM decides
+        return None
     if has_thread and REFINE_WORDS.search(text) and len(text.split()) <= 12:
         return RouteDecision(intent="refine")
     if not has_thread and OUTFIT_WORDS.search(text):

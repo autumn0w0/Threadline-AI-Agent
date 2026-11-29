@@ -14,6 +14,7 @@ Steps:
      request needs it (or when it raises the score); an accessory only when it raises the score.
   3. Weighted score per outfit from colour harmony, formality match, pattern balance
      and style fit. Weights shift with the context (formal events weigh formality more).
+     With feedback or saved preferences, a "personal" sub-score takes 25% (FR-07).
   4. Pick the top N with little overlap, plus the next-best items per slot as swaps.
 
 A small closet still gets partial outfits; missing core slots are reported
@@ -203,12 +204,33 @@ def style_score(items: list[dict], ctx: OutfitRequest) -> float:
     return round(0.6 * match + 0.4 * cohesion, 3)
 
 
+def personal_score(items: list[dict], _ctx: OutfitRequest) -> float:
+    """
+    0..1 from the items' affinity (pipelines/personalization.py); 0.5 = nothing known.
+    Liked pieces count on average; the most disliked piece counts in full, so adding a
+    neutral accessory can't water down a piece the user rejected.
+    """
+    vals = [it.get("affinity", 0.0) for it in items]
+    if not vals:
+        return 0.5
+    liked = sum(max(v, 0.0) for v in vals) / len(vals)
+    disliked = min(min(vals), 0.0)
+    return round(max(0.0, min(1.0, 0.5 + 0.5 * liked + 0.5 * disliked)), 3)
+
+
 SUB_SCORES = {"color": color_score, "formality": formality_score, "pattern": pattern_score, "style": style_score}
+# Share of the score taken by personal feedback when the user has any. Starting value: enough
+# for 2-3 consistent signals to reorder close outfits, not enough to override a clear rule gap.
+# Tune it with the ranking replay eval once real feedback exists.
+PERSONAL_WEIGHT = 0.25
 
 
 def score_combo(items: list[dict], ctx: OutfitRequest, missing: int = 0) -> tuple[float, dict[str, float]]:
     subs = {name: fn(items, ctx) for name, fn in SUB_SCORES.items()}
     weights = _weights(ctx)
+    if any("affinity" in it for it in items):   # personalised run: the rule weights share 85%
+        weights = {k: v * (1 - PERSONAL_WEIGHT) for k, v in weights.items()} | {"personal": PERSONAL_WEIGHT}
+        subs["personal"] = personal_score(items, ctx)
     total = sum(weights[k] * v for k, v in subs.items()) * (MISSING_SLOT_PENALTY ** missing)
     return round(total, 4), subs
 
@@ -224,6 +246,7 @@ def _solo_score(item: dict, ctx: OutfitRequest) -> float:
     if ctx.preferred_colors and set(_attrs(item).get("colors") or []) & set(ctx.preferred_colors):
         s += 0.2
     s -= 0.02 * min(item.get("times_worn") or 0, 10)  # surface underused pieces a little
+    s += 0.3 * item.get("affinity", 0.0)                # liked / worn pieces make the shortlist
     return s
 
 

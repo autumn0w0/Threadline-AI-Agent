@@ -72,6 +72,9 @@ def chat(
     graph=Depends(get_outfit_graph),
 ):
     message = body.message.strip()
+    if body.thread_id and body.found_item_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Send thread_id to continue a conversation or found_item_id to start a match, not both")
     if body.thread_id:
         check_thread_owner(db, user_id, body.thread_id)
     found_doc = None
@@ -94,9 +97,9 @@ def chat(
 
     if decision.intent == "refine":
         rec = run_turn(db, graph, user_id=user_id, thread_id=body.thread_id, message=message, limit=body.limit,
-                       refine=True, raw_input=raw)
+                       refine=True, raw_input=raw, explain=body.explain)
     else:  # recommend or match: a new thread
         found = compact_found(found_doc) if decision.intent == "match" else None
         rec = run_turn(db, graph, user_id=user_id, thread_id=new_thread_id(), message=message, limit=body.limit,
-                       refine=False, raw_input=raw, found_item=found)
+                       refine=False, raw_input=raw, found_item=found, explain=body.explain)
     return ChatResponse(intent=decision.intent, route_source=source, text=_recommendation_text(rec), recommendation=rec)

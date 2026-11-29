@@ -25,6 +25,9 @@ class OutfitState(TypedDict, total=False):
     outfits: list[dict[str, Any]]    # ranked outfits, each with outfit_id, items, scores, swaps
     explanations: list[dict[str, Any]]  # [{outfit_id, summary, reasons, item_ids}]
     reason_source: str               # "llm" | "template" | "none"
+    explain: bool                    # True: stylist LLM writes the reasons; False: template reasons
+    parsed_request: dict[str, Any] | None  # structured input from the app; skips the parser LLM
+    parse_source: str                # "llm" | "keywords" (parser failed) | "structured"
     note: str | None                 # message for the user (empty closet, missing pieces)
 
     stylist_attempts: int

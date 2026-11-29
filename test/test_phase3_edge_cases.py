@@ -169,7 +169,9 @@ def test_refine_through_chat_keeps_found_item(api, monkeypatch, llm):
     "I need something for a wedding but do I have a tie?",
 ])
 def test_mixed_closet_and_outfit_goes_to_llm(msg):
-    assert rule_route(msg, **NO_CTX) is None
+    # the rules may defer to the LLM, or route straight to recommend (what the user wants), never closet_query
+    d = rule_route(msg, **NO_CTX)
+    assert d is None or d.intent == "recommend"
 
 
 def test_short_refine_without_thread_is_never_refine(llm):

@@ -7,6 +7,7 @@ Collections:
   - closet_drafts : AI suggestions awaiting user confirmation (TTL)
   - recommendation_requests / recommendation_results : outfit requests and the outfits returned
   - found_items   : items the user is considering, matched against the closet (FR-08, TTL)
+  - feedback_events : one document per feedback action on an outfit (FR-07)
 
 LangGraph conversation state (outfit_checkpoints, outfit_checkpoint_writes) is
 created by the MongoDB checkpointer itself.
@@ -46,16 +47,19 @@ USERS_VALIDATOR = {
             "email": {"bsonType": ["string", "null"]},
             "preferences": {
                 "bsonType": "object",
+                "description": "PRD 10 user preferences; every field optional (GET/PUT /me/preferences)",
                 "properties": {
-                    "favorite_colors": {"bsonType": "array", "items": {"bsonType": "string"}},
-                    "disliked_colors": {"bsonType": "array", "items": {"bsonType": "string"}},
-                    "styles": {"bsonType": "array", "items": {"bsonType": "string"}},
-                    "fit": {"bsonType": ["string", "null"]},
-                    "sizes": {"bsonType": "object"},
+                    "preferred_colors": {"bsonType": "array", "items": {"bsonType": "string"}},
+                    "avoid_colors": {"bsonType": "array", "items": {"bsonType": "string"}},
+                    "preferred_styles": {"bsonType": "array", "items": {"bsonType": "string"}},
+                    "avoid_styles": {"bsonType": "array", "items": {"bsonType": "string"}},
+                    "comfort": {"enum": ["low", "medium", "high", None]},
+                    "modesty": {"enum": ["low", "medium", "high", None]},
                     "trend_appetite": {"enum": ["classic", "balanced", "trend_forward", None]},
                     "locale": {"bsonType": ["string", "null"]},
                 },
             },
+            "preferences_updated_at": {"bsonType": ["date", "null"]},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": ["date", "null"]},
         },
@@ -89,6 +93,7 @@ CLOSET_ITEMS_VALIDATOR = {
             "user_edited": {"bsonType": "array", "items": {"bsonType": "string"}},
             "times_worn": {"bsonType": "int", "minimum": 0},
             "last_worn_at": {"bsonType": ["date", "null"]},
+            "source_found_item_id": {"bsonType": ["string", "null"], "description": "set when saved from /match"},
             "created_at": {"bsonType": "date"},
             "updated_at": {"bsonType": ["date", "null"]},
         },
@@ -188,6 +193,8 @@ RECOMMENDATION_RESULTS_VALIDATOR = {
                 },
             },
             "reason_source": {"enum": ["llm", "template", "none"]},
+            "parse_source": {"enum": ["llm", "keywords", "structured", None]},
+            "explain": {"bsonType": "bool"},
             "note": {"bsonType": ["string", "null"]},
             "feedback": {"bsonType": "array"},
             "created_at": {"bsonType": "date"},
@@ -215,6 +222,7 @@ FOUND_ITEMS_VALIDATOR = {
             "suggestion": {"bsonType": ["object", "null"]},
             "category": {"enum": [*CATEGORIES, None]},
             "attributes": {"bsonType": ["object", "null"]},
+            "saved_item_id": {"bsonType": ["string", "null"], "description": "closet item made by save-to-closet"},
             "created_at": {"bsonType": "date"},
         },
     }
@@ -225,6 +233,37 @@ FOUND_ITEMS_INDEXES = [
     ([("created_at", 1)], {"name": "found_ttl", "expireAfterSeconds": int(os.getenv("FOUND_ITEM_TTL_SECONDS", 30 * 86400))}),
 ]
 
+# One document per feedback action on an outfit (FR-07). The ranking learns from these.
+FEEDBACK_EVENTS_VALIDATOR = {
+    "$jsonSchema": {
+        "bsonType": "object",
+        "required": ["_id", "user_id", "thread_id", "request_id", "result_id", "outfit_id", "action",
+                     "item_ids", "created_at"],
+        "properties": {
+            "_id": {"bsonType": "string", "description": "feedback_id (fbk_...)"},
+            "user_id": {"bsonType": "string"},
+            "thread_id": {"bsonType": "string"},
+            "request_id": {"bsonType": "string"},
+            "result_id": {"bsonType": "string"},
+            "outfit_id": {"bsonType": "string"},
+            "action": {"enum": ["like", "dislike", "save", "wear", "skip", "swap"]},
+            "slot": {"bsonType": ["string", "null"]},
+            "item_id": {"bsonType": ["string", "null"]},
+            "offered": {"bsonType": ["bool", "null"], "description": "swap: was item_id one of the offered swaps"},
+            "item_ids": {"bsonType": "array", "items": {"bsonType": "string"}},
+            "sub_scores": {"bsonType": "object"},
+            "score": {"bsonType": ["double", "null"]},
+            "found_item_id": {"bsonType": ["string", "null"]},
+            "created_at": {"bsonType": "date"},
+        },
+    }
+}
+
+FEEDBACK_EVENTS_INDEXES = [
+    ([("user_id", 1), ("created_at", -1)], {"name": "user_recent"}),
+    ([("result_id", 1)], {"name": "by_result"}),
+]
+
 COLLECTIONS = {
     "users": (USERS_VALIDATOR, USERS_INDEXES),
     "closet_items": (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
@@ -232,6 +271,7 @@ COLLECTIONS = {
     "recommendation_requests": (RECOMMENDATION_REQUESTS_VALIDATOR, RECOMMENDATION_REQUESTS_INDEXES),
     "recommendation_results": (RECOMMENDATION_RESULTS_VALIDATOR, RECOMMENDATION_RESULTS_INDEXES),
     "found_items": (FOUND_ITEMS_VALIDATOR, FOUND_ITEMS_INDEXES),
+    "feedback_events": (FEEDBACK_EVENTS_VALIDATOR, FEEDBACK_EVENTS_INDEXES),
 }
 
 
