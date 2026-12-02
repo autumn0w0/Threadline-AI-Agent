@@ -13,4 +13,7 @@ logs/
 # AWS credentials downloads
 *accessKeys*.csv
 *credentials*.csv
-logs/
+
+# Environment secrets
+.env.*
+!.env.example
