@@ -7,12 +7,12 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
-.log
+*.log
+logs/
 
 # AWS credentials downloads
 *accessKeys*.csv
 *credentials*.csv
-logs/
 
 # Environment secrets
 .env.*

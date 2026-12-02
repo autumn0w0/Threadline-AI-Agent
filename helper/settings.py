@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     draft_ttl_seconds: int = 24 * 60 * 60          # unconfirmed AI suggestions expire after 1 day
     min_attribute_confidence: float = 0.5          # below this, the AI suggestion is left blank
 
-    # Browser origins allowed to call the API (the Next.js web app), comma-separated.
-    # Langfuse uses :3000 locally, so the web app runs on :3001.
+    # Browser origins allowed to call the API (the Threadline-FE frontend), comma-separated.
+    # Langfuse uses :3000 locally, so the frontend (Threadline-FE) runs on :3001.
     cors_allowed_origins: str = "http://localhost:3001"
 
     @property

@@ -25,9 +25,9 @@ aws s3api get-bucket-lifecycle-configuration --bucket "$S3_BUCKET_NAME"
 
 S3 runs lifecycle rules about once a day, so an object can outlive 31 days by a day or so.
 
-## Let the web app upload photos (CORS)
+## Let the frontend upload photos (CORS)
 
-The Next.js app (`web/`) uploads photos straight from the browser to S3 with a presigned
+The frontend (the separate Threadline-FE repo) uploads photos straight from the browser to S3 with a presigned
 PUT URL. Browsers only allow that when the bucket has a CORS rule for the app's origin.
 Add each deployed origin to `AllowedOrigins` in `setup/s3/cors.json` first.
 
