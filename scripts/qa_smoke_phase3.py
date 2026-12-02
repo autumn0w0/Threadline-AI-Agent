@@ -68,6 +68,26 @@ step("chat match", "POST", "/chat", json={"message": "Would this work for the of
 step("chat other", "POST", "/chat", json={"message": "hello, what can you do?"})
 step("chat non-english", "POST", "/chat", json={"message": "¿Qué me pongo para una boda?"})
 step("chat whitespace (BUG-1)", "POST", "/chat", expect=422, json={"message": "   "})
+
+
+def check(name, ok, detail):
+    report.append({"step": name, "ok": bool(ok), "detail": detail})
+    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}")
+
+
+# BUG-8: swap the shoes twice on a fresh thread; outfits must still have shoes
+r = step("double-swap: recommend", "POST", "/outfits/recommend", json={"message": "Dinner with friends, smart casual"})
+t2 = r and r["thread_id"]
+step("double-swap: swap 1", "POST", f"/outfits/{t2}/refine", json={"message": "swap the shoes"})
+r = step("double-swap: swap 2", "POST", f"/outfits/{t2}/refine", json={"message": "swap the shoes"}) or {}
+outs = r.get("outfits") or []
+check("double-swap (BUG-8): every outfit has shoes", outs and all(any(i["slot"] == "shoes" for i in o["items"]) for o in outs),
+      f"{len(outs)} outfits, note={r.get('note')!r}")
+
+# BUG-9: formal wedding; qa_user owns shoes (smart casual, casual) but none fit formal
+r = step("formal wedding", "POST", "/outfits/recommend", json={"message": "Black tie wedding, formal"}) or {}
+note = r.get("note") or ""
+check("formal wedding (BUG-9): note does not say to add shoes", "Add shoes" not in note, f"note={note!r}")
 # isolation
 requests_other = requests.post(BASE + f"/outfits/{thread}/refine", headers={"X-User-Id": "qa_user_b"}, json={"message": "x"}, timeout=30)
 report.append({"step": "other user refine", "expected": 404, "status": requests_other.status_code, "ok": requests_other.status_code == 404})
