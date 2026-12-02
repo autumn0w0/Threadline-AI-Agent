@@ -1,0 +1,56 @@
+# Threadline local infra — one compose project (weaviate + redis + mongo)
+# Run from the repo root (Threadline-AI-Agent/):
+#   docker compose --env-file .env -f setup/docker-compose.yml up -d
+name: threadline
+
+services:
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.30.0
+    container_name: threadline-weaviate
+    restart: always
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    ports:
+      - "${WEAVIATE_PORT:-8080}:8080"
+      - "${WEAVIATE_GRPC_PORT:-50051}:50051"
+    environment:
+      QUERY_DEFAULTS_LIMIT: 25
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none
+      ENABLE_API_BASED_MODULES: "true"
+      CLUSTER_HOSTNAME: node1
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+
+  redis:
+    image: redis:7-alpine
+    container_name: threadline-redis
+    restart: always
+    command: redis-server --appendonly yes ${REDIS_PASSWORD:+--requirepass ${REDIS_PASSWORD}}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+
+  mongo:
+    image: mongo:8.0
+    container_name: threadline-mongo
+    restart: always
+    ports:
+      - "${MONGODB_PORT:-27017}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE}
+    volumes:
+      - mongo_data:/data/db
+
+# Fixed volume names: reused if they exist (data from the old per-service
+# stacks is kept), created on first run otherwise.
+volumes:
+  weaviate_data:
+    name: weaviate_weaviate_data
+  redis_data:
+    name: redis_redis_data
+  mongo_data:
+    name: mongo_mongo_data

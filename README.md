@@ -26,7 +26,7 @@ prompts/      Jinja prompt templates, versioned in Langfuse
 data/         Pydantic schemas and the garment taxonomy
 docs/         Design notes (recommendation_engine.md: how recommendations work + ML roadmap)
 scripts/      One-off tools (e.g. sync_prompts.py)
-setup/        docker-compose files for Mongo, Redis, Weaviate; Langfuse guide
+setup/        docker-compose.yml (Mongo, Redis, Weaviate), Langfuse and S3 guides
 test/         pytest suite (Mongo, S3 and LLMs are mocked)
 web/          Next.js mobile web app (see web/README.md)
 ui/           Streamlit test UI for developers
@@ -70,9 +70,9 @@ Fill in `.env`:
 
 ### 4. Start the databases (Docker)
 
-Each service has its own compose file in `setup/`. Pass `--env-file .env` so
-Docker reads the ports and passwords from the repo-root `.env`. Without it,
-Docker looks for a `.env` file next to the compose file.
+Mongo, Redis and Weaviate run together from one compose file, `setup/docker-compose.yml`
+(project `threadline`). Pass `--env-file .env` so Docker reads the ports and passwords
+from the repo-root `.env`.
 
 > **Always use `--env-file .env`.** Without it, Docker can't see the repo-root `.env`, so
 > Mongo starts on the default port **27017** instead of `MONGODB_PORT`, and with **no
@@ -86,22 +86,26 @@ Docker looks for a `.env` file next to the compose file.
 > ```
 
 ```bash
-docker compose --env-file .env -f setup/mongo/docker-compose.yml up -d
-docker compose --env-file .env -f setup/redis/docker-compose.yml up -d
-docker compose --env-file .env -f setup/weaviate/docker-compose.yml up -d
+docker compose --env-file .env -f setup/docker-compose.yml up -d
 docker ps --format "table {{.Names}}\t{{.Ports}}"
 # threadline-mongo must show 0.0.0.0:<MONGODB_PORT>->27017 (e.g. 27018->27017)
 ```
 
 **Started them without `--env-file` by mistake?** Remove and start them again
-(`-v` wipes Mongo's data so the user from `.env` gets created):
+(`-v` wipes the data so the Mongo user from `.env` gets created):
 
 ```bash
-docker compose -f setup/mongo/docker-compose.yml down -v
-docker compose -f setup/redis/docker-compose.yml down
-docker compose -f setup/weaviate/docker-compose.yml down
-# then run the three "up -d" commands above, with --env-file .env
+docker compose -f setup/docker-compose.yml down -v
+docker compose --env-file .env -f setup/docker-compose.yml up -d
 python pipelines/db_creation.py
+```
+
+**Coming from the old per-service files** (`setup/mongo`, `setup/redis`, `setup/weaviate`)?
+Remove the old containers once; the new file reuses the same volumes, so data is kept:
+
+```bash
+docker rm -f threadline-mongo threadline-redis threadline-weaviate
+docker compose --env-file .env -f setup/docker-compose.yml up -d
 ```
 
 | Service | Container | Host port |
@@ -112,8 +116,8 @@ python pipelines/db_creation.py
 
 > The Mongo root user is created only the **first** time the container starts with an
 > empty volume. If you change `MONGODB_USERNAME` or `MONGODB_PASSWORD` later, run
-> `docker compose --env-file .env -f setup/mongo/docker-compose.yml down -v`.
-> This **deletes local Mongo data**. Then start the container again.
+> `docker compose -f setup/docker-compose.yml rm -sf mongo && docker volume rm mongo_mongo_data`.
+> This **deletes local Mongo data**. Then start the stack again.
 
 ### 5. Create the MongoDB collections
 
@@ -156,11 +160,9 @@ uvicorn ai_agent.main:app --reload --port 8000
 ### Stop / reset
 
 ```bash
-docker compose --env-file .env -f setup/mongo/docker-compose.yml down       # stop, keep data
-docker compose --env-file .env -f setup/mongo/docker-compose.yml down -v    # stop and DELETE data
+docker compose --env-file .env -f setup/docker-compose.yml down       # stop, keep data
+docker compose --env-file .env -f setup/docker-compose.yml down -v    # stop and DELETE all data
 ```
-
-(Same for `redis` and `weaviate`.)
 
 ## Outfit recommendations (Phase 2)
 
