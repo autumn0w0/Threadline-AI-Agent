@@ -28,8 +28,6 @@ docs/         Design notes (recommendation_engine.md: how recommendations work +
 scripts/      One-off tools (e.g. sync_prompts.py)
 setup/        docker-compose.yml (Mongo, Redis, Weaviate), Langfuse and S3 guides
 test/         pytest suite (Mongo, S3 and LLMs are mocked)
-web/          Next.js mobile web app (see web/README.md)
-ui/           Streamlit test UI for developers
 ```
 
 ## Setup from scratch
@@ -254,7 +252,8 @@ curl -X PUT localhost:8000/api/v1/me/preferences -H "X-User-Id: user_1" -H "Cont
   `comfort` / `modesty` (`low|medium|high`), `trend_appetite` (`classic|balanced|trend_forward`),
   `locale` (e.g. `en-GB`). A value can't be both preferred and avoided.
 - CORS: browser origins allowed to call the API come from `CORS_ALLOWED_ORIGINS` in `.env`
-  (comma-separated; default `http://localhost:3001`, since Langfuse uses 3000).
+  (comma-separated; default `http://localhost:3001`, the port the Threadline-FE app runs on,
+  since Langfuse uses 3000).
 
 After pulling, re-run `python pipelines/db_creation.py` (new `feedback_events` collection,
 updated `users` validator).

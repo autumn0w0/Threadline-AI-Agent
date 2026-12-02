@@ -47,7 +47,7 @@ The first start takes a few minutes. The UI is at http://localhost:3000.
 | Langfuse UI | 3000 |
 | Langfuse MinIO | 9090 |
 | Our API | 8000 |
-| Our web app | 3001 (`CORS_ALLOWED_ORIGINS`) |
+| Threadline-FE app | 3001 (`CORS_ALLOWED_ORIGINS`) |
 | Our Mongo / Redis / Weaviate (`setup/docker-compose.yml`) | `MONGODB_PORT`, `REDIS_PORT`, 8080 + 50051 |
 
 If `docker compose up` fails with `port is already allocated`, a Langfuse service is using
