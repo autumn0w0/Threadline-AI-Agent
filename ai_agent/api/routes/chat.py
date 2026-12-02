@@ -18,8 +18,8 @@ from pymongo.database import Database
 from ai_agent.agents import tools
 from ai_agent.agents.router import HELP_TEXT, RouteDecision, route
 from ai_agent.api.deps import get_current_user_id, get_db, get_outfit_graph
-from ai_agent.api.routes.match import FOUND, compact_found
-from ai_agent.api.routes.outfits import item_out, check_thread_owner, new_thread_id, run_turn
+from ai_agent.api.routes.outfits import check_thread_owner, item_out, new_thread_id, run_turn
+from data.collections import FOUND
 from data.schemas import ChatRequest, ChatResponse, ClosetAnswer, RecommendationOut
 from helper.logger import get_logger
 from helper.observability import trace_config
@@ -99,7 +99,7 @@ def chat(
         rec = run_turn(db, graph, user_id=user_id, thread_id=body.thread_id, message=message, limit=body.limit,
                        refine=True, raw_input=raw, explain=body.explain)
     else:  # recommend or match: a new thread
-        found = compact_found(found_doc) if decision.intent == "match" else None
+        found = tools.compact_found(found_doc) if decision.intent == "match" else None
         rec = run_turn(db, graph, user_id=user_id, thread_id=new_thread_id(), message=message, limit=body.limit,
                        refine=False, raw_input=raw, found_item=found, explain=body.explain)
     return ChatResponse(intent=decision.intent, route_source=source, text=_recommendation_text(rec), recommendation=rec)

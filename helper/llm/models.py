@@ -9,8 +9,6 @@ calling / structured output and is traced by Langfuse (see helper/observability.
     llm = get_llm()                              # Gemini, falls back to Cohere
     parsed = get_llm(structured=MySchema).invoke(messages, config=trace_config("my_flow"))
     vision = get_vision_llm(structured=VisionGarment)   # Gemini only (Cohere has no vision)
-
-The old helper/llm/call_llm.py still works until everything has moved over.
 """
 from pathlib import Path
 from typing import Any

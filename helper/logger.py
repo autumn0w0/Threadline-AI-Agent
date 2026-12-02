@@ -1,64 +1,42 @@
+"""
+Per-module loggers: coloured console output plus a daily-rotated file in logs/.
+
+    from helper.logger import get_logger
+    logger = get_logger(__name__)      # -> logs/<module name>.log
+"""
+import inspect
 import logging
 import os
 from logging.handlers import TimedRotatingFileHandler
+
 from colorlog import ColoredFormatter
-from datetime import datetime
 from dotenv import load_dotenv
 
 load_dotenv()
 
 BASE_LOG_DIR = os.getenv("BASE_LOG_DIR", "logs")
-_initialized_loggers = set()
+DEFAULT_NAME = "threadline"
+LOG_FORMAT = "%(levelname)s - %(filename)s:%(lineno)d - %(message)s"
+FILE_LOG_FORMAT = "%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d - %(funcName)s()] - %(message)s"
+DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+LOG_COLORS = {"DEBUG": "blue", "INFO": "green", "WARNING": "yellow", "ERROR": "red", "CRITICAL": "bold_red"}
+
+_initialized_loggers: set[str] = set()
 
 
 class CustomTimedRotatingFileHandler(TimedRotatingFileHandler):
-    """Custom handler that ensures rotated files have .log extension"""
-    
+    """Rotated files keep the .log extension: 'file.log.2024-11-21' -> 'file.2024-11-21.log'."""
+
     def rotation_filename(self, default_name):
-        """
-        Override to ensure rotated files end with .log
-        Changes format from 'file.log.2024-11-21' to 'file.2024-11-21.log'
-        """
-        # Split the default name to get the base and the date suffix
-        # default_name format: 'path/to/file.log.2024-11-21'
-        dir_name = os.path.dirname(default_name)
-        base_name = os.path.basename(default_name)
-        
-        # Split by '.' and rearrange
-        parts = base_name.split('.')
-        if len(parts) >= 3:  # e.g., ['filename', 'log', '2024-11-21']
-            # Rearrange to: filename.2024-11-21.log
-            name_part = parts[0]
-            date_part = '.'.join(parts[2:])  # Everything after 'log'
-            new_name = f"{name_part}.{date_part}.log"
-            return os.path.join(dir_name, new_name)
-        
+        dir_name, base_name = os.path.split(default_name)
+        parts = base_name.split(".")
+        if len(parts) >= 3:  # ['filename', 'log', '2024-11-21']
+            return os.path.join(dir_name, f"{parts[0]}.{'.'.join(parts[2:])}.log")
         return default_name
 
 
-def setup_logger(
-    logger_name="pulseboard",
-    log_file=None,
-    log_level=logging.INFO,
-    color=True,
-    max_file_size=10 * 1024 * 1024,
-    backup_count=5,
-):
-    """
-    Set up a logger with console and file handlers
-    
-    Args:
-        logger_name: Name of the logger
-        log_file: Path to log file (optional, auto-generated if not provided)
-        log_level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-        color: Enable colored console output
-        max_file_size: Maximum file size before rotation (bytes)
-        backup_count: Number of backup files to keep
-        
-    Returns:
-        logging.Logger: Configured logger instance
-    """
-    # Return existing logger if already initialized
+def setup_logger(logger_name=DEFAULT_NAME, log_file=None, log_level=logging.INFO, color=True, backup_count=5):
+    """A logger with a console handler and a file handler that rotates daily at midnight."""
     if logger_name in _initialized_loggers:
         return logging.getLogger(logger_name)
 
@@ -67,87 +45,28 @@ def setup_logger(
     logger.propagate = False
     logger.handlers = []
 
-    log_format = "%(levelname)s - %(filename)s:%(lineno)d - %(message)s"
-    date_format = "%Y-%m-%d %H:%M:%S"
-
-    # Console handler with colors
     console_handler = logging.StreamHandler()
     if color:
-        formatter = ColoredFormatter(
-            "%(log_color)s" + log_format,
-            datefmt=date_format,
-            log_colors={
-                "DEBUG": "blue",
-                "INFO": "green",
-                "WARNING": "yellow",
-                "ERROR": "red",
-                "CRITICAL": "bold_red",
-            },
-        )
+        console_handler.setFormatter(ColoredFormatter("%(log_color)s" + LOG_FORMAT, datefmt=DATE_FORMAT,
+                                                      log_colors=LOG_COLORS))
     else:
-        formatter = logging.Formatter(log_format, datefmt=date_format)
-    console_handler.setFormatter(formatter)
+        console_handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT))
     logger.addHandler(console_handler)
 
-    # File handler with rotation (daily at midnight)
-    if not log_file:
-        os.makedirs(BASE_LOG_DIR, exist_ok=True)
-        log_file = os.path.join(BASE_LOG_DIR, f"{logger_name}.log")
-    else:
-        log_dir = os.path.dirname(log_file)
-        os.makedirs(log_dir, exist_ok=True)
-
-    file_log_format = "%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d - %(funcName)s()] - %(message)s"
-    file_handler = CustomTimedRotatingFileHandler(
-        log_file,
-        when="midnight",
-        interval=1,
-        backupCount=backup_count,
-        encoding="utf-8",
-    )
-    file_formatter = logging.Formatter(file_log_format, datefmt=date_format)
-    file_handler.setFormatter(file_formatter)
+    log_file = log_file or os.path.join(BASE_LOG_DIR, f"{logger_name}.log")
+    os.makedirs(os.path.dirname(log_file) or ".", exist_ok=True)
+    file_handler = CustomTimedRotatingFileHandler(log_file, when="midnight", interval=1,
+                                                  backupCount=backup_count, encoding="utf-8")
+    file_handler.setFormatter(logging.Formatter(FILE_LOG_FORMAT, datefmt=DATE_FORMAT))
     logger.addHandler(file_handler)
 
     _initialized_loggers.add(logger_name)
     return logger
 
 
-def get_logger(
-    name=None,
-    log_file=None,
-    log_level=logging.INFO,
-    color=True,
-    max_file_size=10 * 1024 * 1024,
-    backup_count=5,
-):
-    """
-    Get or create a logger instance
-    Auto-detects module name if name not provided
-    
-    Args:
-        name: Logger name (auto-detected from calling module if None)
-        log_file: Path to log file
-        log_level: Logging level
-        color: Enable colored output
-        max_file_size: Max file size before rotation
-        backup_count: Number of backup files
-        
-    Returns:
-        logging.Logger: Logger instance
-    """
+def get_logger(name=None, log_file=None, log_level=logging.INFO, color=True, backup_count=5):
+    """Get or create a logger; name defaults to the calling module's name."""
     if name is None:
-        import inspect
-
-        frame = inspect.stack()[1]
-        module = inspect.getmodule(frame[0])
-        name = module.__name__ if module else "pulseboard"
-
-    return setup_logger(
-        logger_name=name,
-        log_file=log_file,
-        log_level=log_level,
-        color=color,
-        max_file_size=max_file_size,
-        backup_count=backup_count,
-    )
+        module = inspect.getmodule(inspect.stack()[1][0])
+        name = module.__name__ if module else DEFAULT_NAME
+    return setup_logger(name, log_file=log_file, log_level=log_level, color=color, backup_count=backup_count)

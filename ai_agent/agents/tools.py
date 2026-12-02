@@ -12,12 +12,12 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 from pymongo.database import Database
 
+from data.collections import ITEMS
 from data.schemas import OutfitRequest
 from data.taxonomy import Category, normalize_color, normalize_formality, normalize_seasons
 from pipelines import outfit_scoring
 from pipelines.outfit_scoring import ScoringResult, slot_of
 
-ITEMS = "closet_items"
 MAX_CLOSET_ITEMS = 500
 COMPACT_PROJECTION = {"_id": 1, "category": 1, "type": 1, "name": 1, "attributes": 1, "times_worn": 1, "image_ref": 1}
 
@@ -40,6 +40,14 @@ def compact(doc: dict) -> dict[str, Any]:
         "image_ref": doc.get("image_ref"),
         "attributes": doc.get("attributes") or {},
         "times_worn": doc.get("times_worn") or 0,
+    }
+
+
+def compact_found(doc: dict) -> dict[str, Any]:
+    """A found item (FR-08, found_items) in the same shape as a closet candidate; never worn."""
+    return {
+        "item_id": doc["_id"], "category": doc["category"], "type": doc["type"], "name": doc.get("name"),
+        "image_ref": doc["image_ref"], "attributes": doc.get("attributes") or {}, "times_worn": 0,
     }
 
 
@@ -121,4 +129,4 @@ def build_tools(db: Database, user_id: str) -> list[BaseTool]:
     ]
 
 
-__all__ = ["ClosetFilters", "build_tools", "compact", "count_closet", "get_items", "label", "score_outfits", "search_closet", "slot_of"]
+__all__ = ["ClosetFilters", "build_tools", "compact", "compact_found", "count_closet", "get_items", "label", "score_outfits", "search_closet", "slot_of"]

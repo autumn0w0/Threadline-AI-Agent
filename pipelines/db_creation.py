@@ -21,17 +21,13 @@ Usage:
 import os
 import sys
 
-from dotenv import load_dotenv
-
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from helper.database.connect_to_mongo import connect_to_mongodb
+from data.collections import DRAFTS, EVENTS, FOUND, ITEMS, REQUESTS, RESULTS, USERS  # noqa: E402
+from data.taxonomy import CATEGORIES  # noqa: E402
+from helper.database.connect_to_mongo import connect_to_mongodb  # noqa: E402
+from helper.settings import settings  # noqa: E402
 
-load_dotenv()
-
-DB_NAME = os.getenv("MONGODB_DATABASE", "threadline_dev")
-
-# Allowed top-level categories (keep in sync with data/taxonomy.py once it exists)
-CATEGORIES = ["top", "bottom", "outerwear", "footwear", "dress", "accessory"]
+DB_NAME = settings.mongodb_database
 
 
 # ---------------------------------------------------------------------------
@@ -265,13 +261,13 @@ FEEDBACK_EVENTS_INDEXES = [
 ]
 
 COLLECTIONS = {
-    "users": (USERS_VALIDATOR, USERS_INDEXES),
-    "closet_items": (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
-    "closet_drafts": (CLOSET_DRAFTS_VALIDATOR, CLOSET_DRAFTS_INDEXES),
-    "recommendation_requests": (RECOMMENDATION_REQUESTS_VALIDATOR, RECOMMENDATION_REQUESTS_INDEXES),
-    "recommendation_results": (RECOMMENDATION_RESULTS_VALIDATOR, RECOMMENDATION_RESULTS_INDEXES),
-    "found_items": (FOUND_ITEMS_VALIDATOR, FOUND_ITEMS_INDEXES),
-    "feedback_events": (FEEDBACK_EVENTS_VALIDATOR, FEEDBACK_EVENTS_INDEXES),
+    USERS: (USERS_VALIDATOR, USERS_INDEXES),
+    ITEMS: (CLOSET_ITEMS_VALIDATOR, CLOSET_ITEMS_INDEXES),
+    DRAFTS: (CLOSET_DRAFTS_VALIDATOR, CLOSET_DRAFTS_INDEXES),
+    REQUESTS: (RECOMMENDATION_REQUESTS_VALIDATOR, RECOMMENDATION_REQUESTS_INDEXES),
+    RESULTS: (RECOMMENDATION_RESULTS_VALIDATOR, RECOMMENDATION_RESULTS_INDEXES),
+    FOUND: (FOUND_ITEMS_VALIDATOR, FOUND_ITEMS_INDEXES),
+    EVENTS: (FEEDBACK_EVENTS_VALIDATOR, FEEDBACK_EVENTS_INDEXES),
 }
 
 

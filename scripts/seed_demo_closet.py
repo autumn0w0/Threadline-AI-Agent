@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "test"))
 from fake_closet import CLOSET  # noqa: E402
 
+from data.collections import ITEMS  # noqa: E402
 from helper.database.connect_to_mongo import connect_to_mongodb  # noqa: E402
 from helper.settings import settings  # noqa: E402
 
@@ -24,7 +25,7 @@ def main() -> None:
     args = parser.parse_args()
 
     client = connect_to_mongodb()
-    items = client[settings.mongodb_database]["closet_items"]
+    items = client[settings.mongodb_database][ITEMS]
     ids = [f"{i['_id']}_{args.user}" for i in CLOSET]
 
     if args.clear:

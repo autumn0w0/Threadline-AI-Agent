@@ -8,14 +8,13 @@ Add-a-garment flow:
   4. user reviews / edits in the app
   5. POST /closet/items                 -> confirmed item saved to closet_items
 """
-import uuid
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
+from ai_agent.api.common import analyze_uploaded_photo, delete_photo_quietly, new_id, now, upload_url_response
 from ai_agent.api.deps import get_current_user_id, get_db
+from data.collections import DRAFTS, ITEMS
 from data.schemas import (
     ATTRIBUTE_FIELDS, TOP_LEVEL_FIELDS, AnalyzeRequest, AnalyzeResponse, ClosetItemCreate,
     ClosetItemList, ClosetItemOut, ClosetItemUpdate, GarmentSuggestion, UploadUrlRequest,
@@ -24,22 +23,15 @@ from data.schemas import (
 from data.taxonomy import Category, normalize_color, normalize_formality, normalize_seasons
 from helper.database import connect_to_s3 as s3
 from helper.logger import get_logger
-from helper.settings import settings
 from pipelines.garment_analysis import analyze_garment
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/closet", tags=["closet"])
 
-ITEMS = "closet_items"
-DRAFTS = "closet_drafts"
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _new_item_id() -> str:
-    return f"itm_{uuid.uuid4().hex[:20]}"
+def new_item_id() -> str:
+    return new_id("itm")
 
 
 def _check_image_ref(image_ref: str, user_id: str, item_id: str) -> None:
@@ -47,11 +39,8 @@ def _check_image_ref(image_ref: str, user_id: str, item_id: str) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "image_ref does not match this user and item")
 
 
-def _to_out(doc: dict, with_url: bool = True) -> ClosetItemOut:
-    data = {**doc, "item_id": doc["_id"]}
-    if with_url:
-        data["image_url"] = s3.get_view_url(doc["image_ref"])
-    return ClosetItemOut(**data)
+def item_to_out(doc: dict) -> ClosetItemOut:
+    return ClosetItemOut(**{**doc, "item_id": doc["_id"], "image_url": s3.get_view_url(doc["image_ref"])})
 
 
 def _get_owned_item(db: Database, user_id: str, item_id: str) -> dict:
@@ -61,7 +50,7 @@ def _get_owned_item(db: Database, user_id: str, item_id: str) -> dict:
     return doc
 
 
-def _edited_fields(before: dict, after: dict) -> list[str]:
+def edited_fields(before: dict, after: dict) -> list[str]:
     """Field names whose value differs between two item-shaped dicts."""
     changed = [f for f in TOP_LEVEL_FIELDS if before.get(f) != after.get(f)]
     b_attr, a_attr = before.get("attributes") or {}, after.get("attributes") or {}
@@ -74,18 +63,7 @@ def _edited_fields(before: dict, after: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 @router.post("/items/upload-url", response_model=UploadUrlResponse)
 def create_upload_url(body: UploadUrlRequest, user_id: str = Depends(get_current_user_id)):
-    item_id = _new_item_id()
-    try:
-        key = s3.build_image_key(user_id, item_id, body.content_type)
-    except ValueError as e:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e))
-    return UploadUrlResponse(
-        item_id=item_id,
-        image_ref=key,
-        upload_url=s3.get_upload_url(key, body.content_type),
-        expires_in=s3.UPLOAD_URL_EXPIRES,
-        required_headers={"Content-Type": body.content_type},
-    )
+    return upload_url_response(new_item_id(), s3.build_image_key, user_id, body.content_type)
 
 
 # ---------------------------------------------------------------------------
@@ -101,25 +79,11 @@ def analyze_item(
     _check_image_ref(body.image_ref, user_id, item_id)
     if db[ITEMS].find_one({"_id": item_id}, {"_id": 1}):
         raise HTTPException(status.HTTP_409_CONFLICT, "Item already saved; edit it instead")
-    if not s3.image_exists(body.image_ref):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Image not uploaded yet")
-    if s3.image_size(body.image_ref) > settings.max_image_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Image is too large")
-
-    image = s3.download_image(body.image_ref)
-    try:
-        suggestion = analyze_garment(image, s3.content_type_for_key(body.image_ref), user_id=user_id)
-    except Exception as e:
-        logger.error(f"Garment analysis failed for {item_id}: {e}", exc_info=True)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not analyse the image, please try again")
-
-    if not suggestion.is_garment:
-        raise HTTPException(422, "This photo doesn't look like a clothing item")
-
+    suggestion = analyze_uploaded_photo(body.image_ref, user_id, analyze_garment, f"Garment analysis for {item_id}")
     db[DRAFTS].replace_one(
         {"_id": item_id},
         {"_id": item_id, "user_id": user_id, "image_ref": body.image_ref,
-         "suggestion": suggestion.model_dump(), "created_at": _now()},
+         "suggestion": suggestion.model_dump(), "created_at": now()},
         upsert=True,
     )
     return AnalyzeResponse(item_id=item_id, image_ref=body.image_ref, suggestion=suggestion)
@@ -143,7 +107,7 @@ def create_item(
     if draft:
         suggestion = GarmentSuggestion(**draft["suggestion"])
         confidence = suggestion.confidence
-        user_edited = _edited_fields(suggestion.model_dump(), fields)
+        user_edited = edited_fields(suggestion.model_dump(), fields)
     else:
         # Saved without running analysis: everything was entered by hand
         confidence = {}
@@ -158,16 +122,16 @@ def create_item(
         "user_edited": user_edited,
         "times_worn": 0,
         "last_worn_at": None,
-        "created_at": _now(),
+        "created_at": now(),
         "updated_at": None,
     }
     try:
         db[ITEMS].insert_one(doc)
-    except DuplicateKeyError:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Item already saved")
+    except DuplicateKeyError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Item already saved") from e
     db[DRAFTS].delete_one({"_id": body.item_id})
     logger.info(f"Saved closet item {body.item_id} for {user_id}")
-    return _to_out(doc)
+    return item_to_out(doc)
 
 
 # ---------------------------------------------------------------------------
@@ -203,12 +167,12 @@ def list_items(
 
     total = db[ITEMS].count_documents(query)
     docs = db[ITEMS].find(query).sort("created_at", -1).skip(skip).limit(limit)
-    return ClosetItemList(items=[_to_out(d) for d in docs], total=total)
+    return ClosetItemList(items=[item_to_out(d) for d in docs], total=total)
 
 
 @router.get("/items/{item_id}", response_model=ClosetItemOut)
 def get_item(item_id: str, user_id: str = Depends(get_current_user_id), db: Database = Depends(get_db)):
-    return _to_out(_get_owned_item(db, user_id, item_id))
+    return item_to_out(_get_owned_item(db, user_id, item_id))
 
 
 # ---------------------------------------------------------------------------
@@ -231,27 +195,24 @@ def update_item(
         sent = body.attributes.model_dump(exclude_unset=True)
         changes["attributes"] = {**(doc.get("attributes") or {}), **{k: getattr(body.attributes, k) for k in sent}}
     if not changes:
-        return _to_out(doc)
+        return item_to_out(doc)
 
     updated = {**doc, **changes}
-    newly_edited = _edited_fields(doc, updated)
+    newly_edited = edited_fields(doc, updated)
     if not newly_edited:
-        return _to_out(doc)
+        return item_to_out(doc)
     user_edited = list(dict.fromkeys((doc.get("user_edited") or []) + newly_edited))
 
     db[ITEMS].update_one(
         {"_id": item_id, "user_id": user_id},
-        {"$set": {**changes, "user_edited": user_edited, "updated_at": _now()}},
+        {"$set": {**changes, "user_edited": user_edited, "updated_at": now()}},
     )
-    return _to_out(_get_owned_item(db, user_id, item_id))
+    return item_to_out(_get_owned_item(db, user_id, item_id))
 
 
 @router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(item_id: str, user_id: str = Depends(get_current_user_id), db: Database = Depends(get_db)):
     doc = _get_owned_item(db, user_id, item_id)
-    try:
-        s3.delete_image(doc["image_ref"])
-    except Exception as e:  # don't block the user if S3 hiccups; the record is what they see
-        logger.warning(f"Could not delete image {doc['image_ref']}: {e}")
+    delete_photo_quietly(doc["image_ref"])
     db[ITEMS].delete_one({"_id": item_id, "user_id": user_id})
     return Response(status_code=status.HTTP_204_NO_CONTENT)

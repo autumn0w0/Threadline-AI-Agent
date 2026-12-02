@@ -13,15 +13,19 @@ version ran) and falls back to the local file when Langfuse is off or unreachabl
     p.link_metadata   # pass as run metadata so Langfuse links the generation to the prompt version
 
     render_prompt("closet/garment_analysis.jinja", ...)  # local file only, returns str
+    prompt_chain(p, llm).invoke({}, config=...)          # prompt -> llm, prompt version linked in the trace
 
 StrictUndefined makes a missing variable raise an error instead of silently
 rendering an empty string into the prompt.
 """
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.runnables import Runnable, RunnableLambda
 
 from helper.logger import get_logger
 
@@ -84,3 +88,14 @@ def load_prompt(template_name: str, **variables) -> LoadedPrompt:
     except Exception as e:  # never let prompt management take the feature down
         logger.warning(f"Langfuse prompt '{template_name}' unavailable, using local file: {e}")
         return LoadedPrompt(text=render_prompt(template_name, **variables))
+
+
+def prompt_chain(prompt: LoadedPrompt, llm: Runnable,
+                 messages: Callable[[], list[BaseMessage]] | None = None) -> Runnable:
+    """
+    prompt -> llm. The "build_messages" step carries the Langfuse prompt reference, so the
+    generation after it is linked to that prompt version in the trace. By default the prompt
+    text is sent as one user message; pass `messages` to build them yourself (e.g. with a photo).
+    """
+    build = messages or (lambda: [HumanMessage(content=prompt.text)])
+    return RunnableLambda(lambda _: build()).with_config(run_name="build_messages", metadata=prompt.link_metadata) | llm

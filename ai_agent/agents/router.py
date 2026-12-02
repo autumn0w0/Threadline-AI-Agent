@@ -15,8 +15,7 @@ it only picks a flow and, for closet questions, the search filters.
 import re
 from typing import Literal
 
-from langchain_core.messages import HumanMessage
-from langchain_core.runnables import RunnableConfig, RunnableLambda
+from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, field_validator
 
 from ai_agent.agents.tools import ClosetFilters
@@ -25,7 +24,7 @@ from data.taxonomy import (
     normalize_category, normalize_color, normalize_formality, normalize_seasons,
 )
 from helper.llm.models import get_llm
-from helper.llm.prompts import load_prompt
+from helper.llm.prompts import load_prompt, prompt_chain
 from helper.logger import get_logger
 
 logger = get_logger(__name__)
@@ -174,9 +173,7 @@ def route(message: str, *, has_thread: bool = False, has_found_item: bool = Fals
 
     prompt = load_prompt(ROUTE_PROMPT, message=message, has_thread=has_thread, has_found_item=has_found_item,
                          categories=CATEGORIES, colors=COLORS, seasons=SEASONS, formality=FORMALITY)
-    chain = RunnableLambda(lambda _: [HumanMessage(content=prompt.text)]).with_config(
-        run_name="build_messages", metadata=prompt.link_metadata
-    ) | get_llm(structured=RouteDecision, temperature=0)
+    chain = prompt_chain(prompt, get_llm(structured=RouteDecision, temperature=0))
     try:
         out = chain.invoke({}, config=config)
         decision = out if isinstance(out, RouteDecision) else RouteDecision.model_validate(out)

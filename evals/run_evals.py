@@ -37,7 +37,7 @@ from ai_agent.agents.router import route, rule_route  # noqa: E402
 from data.schemas import OutfitRequest  # noqa: E402
 from data.taxonomy import COLORS, FORMALITY, SEASONS  # noqa: E402
 from helper.llm.models import CONFIG, get_llm  # noqa: E402
-from helper.llm.prompts import load_prompt  # noqa: E402
+from helper.llm.prompts import load_prompt, prompt_chain  # noqa: E402
 from helper.observability import flush, trace_config  # noqa: E402
 
 DATA = ROOT / "evals" / "data"
@@ -169,7 +169,7 @@ def eval_parse(mode: str) -> dict:
             config = trace_config("eval_parse", tags=["eval"])
             config["callbacks"] = [*config.get("callbacks", []), usage]
             try:
-                out = og._chain(prompt, get_llm(structured=OutfitRequest, temperature=0)).invoke({}, config=config)
+                out = prompt_chain(prompt, get_llm(structured=OutfitRequest, temperature=0)).invoke({}, config=config)
                 parsed = out if isinstance(out, OutfitRequest) else OutfitRequest.model_validate(out)
             except Exception as e:   # counted as a failure, the app would fall back to keywords
                 error = f"{type(e).__name__}: {e}"[:200]

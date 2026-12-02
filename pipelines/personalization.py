@@ -21,8 +21,8 @@ from typing import Any
 
 from pymongo.database import Database
 
-EVENTS = "feedback_events"
-USERS = "users"
+from data.collections import EVENTS, USERS
+
 MAX_EVENTS = 300            # most recent events read per request
 HALF_LIFE_DAYS = 30         # an event counts half as much after this many days
 

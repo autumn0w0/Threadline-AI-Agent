@@ -9,13 +9,12 @@ Garment photo -> GarmentSuggestion.
 import base64
 
 from langchain_core.messages import HumanMessage
-from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, Field
 
 from data import taxonomy
 from data.schemas import ATTRIBUTE_FIELDS, GarmentSuggestion, ItemAttributes
 from helper.llm.models import get_vision_llm
-from helper.llm.prompts import LoadedPrompt, load_prompt
+from helper.llm.prompts import LoadedPrompt, load_prompt, prompt_chain
 from helper.logger import get_logger
 from helper.observability import trace_config
 from helper.settings import settings
@@ -115,11 +114,8 @@ def to_suggestion(raw: VisionGarment, min_confidence: float | None = None) -> Ga
 
 def analyze_garment(image: bytes, mime_type: str, *, user_id: str | None = None) -> GarmentSuggestion:
     prompt = load_garment_prompt()
-    # The prompt step carries the Langfuse prompt reference, so the generation
-    # after it is linked to that prompt version in the trace.
-    chain = RunnableLambda(lambda _: build_messages(image, mime_type, prompt.text)).with_config(
-        run_name="build_messages", metadata=prompt.link_metadata
-    ) | get_vision_llm(structured=VisionGarment)
+    chain = prompt_chain(prompt, get_vision_llm(structured=VisionGarment),
+                         messages=lambda: build_messages(image, mime_type, prompt.text))
     raw = chain.invoke(
         {},
         config=trace_config(

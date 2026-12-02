@@ -4,6 +4,7 @@ import re
 from fastapi import Header, HTTPException, status
 from pymongo.database import Database
 
+from data.collections import CHECKPOINT_WRITES, CHECKPOINTS
 from helper.database.connect_to_mongo import connect_to_mongodb
 from helper.settings import settings
 
@@ -30,10 +31,6 @@ def get_current_user_id(x_user_id: str = Header(..., description="Temporary unti
     if not _USER_ID.match(x_user_id):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid X-User-Id")
     return x_user_id
-
-
-CHECKPOINTS = "outfit_checkpoints"
-CHECKPOINT_WRITES = "outfit_checkpoint_writes"
 
 
 def get_outfit_graph():

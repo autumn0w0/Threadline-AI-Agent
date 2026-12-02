@@ -13,40 +13,27 @@ Each call runs the LangGraph flow in ai_agent/agents/outfit_graph.py (one
 Langfuse trace per call, session = thread_id) and stores the request and the
 result in Mongo for feedback and evals (Phase 4).
 """
-import uuid
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.database import Database
 
 from ai_agent.agents import tools
 from ai_agent.agents.outfit_graph import explain_outfits, run_outfit_graph
+from ai_agent.api.common import new_id, now, safe_view_url
 from ai_agent.api.deps import get_current_user_id, get_db, get_outfit_graph
+from data.collections import FOUND, REQUESTS, RESULTS
 from data.schemas import (
     ExplainOut, ExplanationOut, OutfitItemOut, OutfitOut, OutfitRequest, RecommendationOut, RecommendRequest,
     RefineRequest, SwapOption,
 )
-from helper.observability import trace_config
-from helper.database import connect_to_s3 as s3
 from helper.logger import get_logger
+from helper.observability import trace_config
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/outfits", tags=["outfits"])
 
-REQUESTS = "recommendation_requests"
-RESULTS = "recommendation_results"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:20]}"
-
 
 def new_thread_id() -> str:
-    return _new_id("thr")
+    return new_id("thr")
 
 
 def check_thread_owner(db: Database, user_id: str, thread_id: str) -> None:
@@ -58,11 +45,7 @@ def check_thread_owner(db: Database, user_id: str, thread_id: str) -> None:
 def item_out(item: dict, slot: str, urls: dict[str, str | None], owned: bool = True) -> OutfitItemOut:
     ref = item.get("image_ref")
     if ref and ref not in urls:
-        try:
-            urls[ref] = s3.get_view_url(ref)
-        except Exception as e:  # a missing image should not hide the outfit
-            logger.warning(f"No view URL for {ref}: {e}")
-            urls[ref] = None
+        urls[ref] = safe_view_url(ref)   # a missing image should not hide the outfit
     return OutfitItemOut(
         item_id=item["item_id"], slot=slot, category=item.get("category") or "", type=item.get("type") or "",
         name=item.get("name"), colors=(item.get("attributes") or {}).get("colors") or [],
@@ -96,24 +79,24 @@ def run_turn(db: Database, graph, *, user_id: str, thread_id: str, message: str,
              refine: bool, raw_input: dict, found_item: dict | None = None, explain: bool = False,
              parsed_request: dict | None = None) -> RecommendationOut:
     """One recommend / refine / match turn: run the graph, store request + result, build the response."""
-    request_id, result_id = _new_id("req"), _new_id("res")
+    request_id, result_id = new_id("req"), new_id("res")
     try:
         state = run_outfit_graph(graph, db=db, user_id=user_id, thread_id=thread_id, message=message,
                                  limit=limit, refine=refine, found_item=found_item, explain=explain,
                                  parsed_request=parsed_request)
     except Exception as e:
         logger.error(f"Outfit graph failed for thread {thread_id}: {e}", exc_info=True)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not build outfits right now, please try again")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not build outfits right now, please try again") from e
 
     outfits = _build_outfits(state)
     parsed = OutfitRequest(**state.get("request") or {})
     found_id = (state.get("found_item") or {}).get("item_id")
     kind = "refine" if refine else ("match" if found_item else "recommend")
-    now = _now()
+    created = now()
     db[REQUESTS].insert_one({
         "_id": request_id, "user_id": user_id, "thread_id": thread_id, "turn": state.get("turn", 0),
         "kind": kind, "message": message, "input": raw_input, "found_item_id": found_id,
-        "parsed": parsed.model_dump(), "created_at": now,
+        "parsed": parsed.model_dump(), "created_at": created,
     })
     db[RESULTS].insert_one({
         "_id": result_id, "request_id": request_id, "user_id": user_id, "thread_id": thread_id,
@@ -127,7 +110,7 @@ def run_turn(db: Database, graph, *, user_id: str, thread_id: str, message: str,
         "reason_source": state.get("reason_source") or "none", "note": state.get("note"),
         "explain": explain, "parse_source": state.get("parse_source"),
         "errors": state.get("errors") or [], "grounding_errors": state.get("grounding_errors") or [],
-        "stylist_attempts": state.get("stylist_attempts") or 0, "feedback": [], "created_at": now,
+        "stylist_attempts": state.get("stylist_attempts") or 0, "feedback": [], "created_at": created,
     })
     logger.info(f"{kind}: {len(outfits)} outfits on {thread_id} "
                 f"(parse: {state.get('parse_source')}, reasons: {state.get('reason_source')})")
@@ -163,6 +146,12 @@ def refine(
                     limit=body.limit, refine=True, raw_input=body.model_dump(), explain=body.explain)
 
 
+def _explain_out(result_id: str, reason_source: str, outfits: list[dict]) -> ExplainOut:
+    return ExplainOut(result_id=result_id, reason_source=reason_source,
+                      outfits=[ExplanationOut(outfit_id=o["outfit_id"], summary=o.get("summary") or "",
+                                              reasons=o.get("reasons") or []) for o in outfits])
+
+
 @router.post("/results/{result_id}/explain", response_model=ExplainOut)
 def explain(result_id: str, user_id: str = Depends(get_current_user_id), db: Database = Depends(get_db)):
     """
@@ -174,17 +163,14 @@ def explain(result_id: str, user_id: str = Depends(get_current_user_id), db: Dat
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found")
     stored = result.get("outfits") or []
     if result.get("reason_source") == "llm" or not stored:
-        return ExplainOut(result_id=result_id, reason_source=result.get("reason_source") or "none",
-                          outfits=[ExplanationOut(outfit_id=o["outfit_id"], summary=o.get("summary") or "",
-                                                  reasons=o.get("reasons") or []) for o in stored])
+        return _explain_out(result_id, result.get("reason_source") or "none", stored)
 
     found_id = result.get("found_item_id")
     by_id = {it["item_id"]: it for it in tools.get_items(db, user_id, [i for o in stored for i in o["item_ids"]])}
     if found_id:
-        from ai_agent.api.routes.match import FOUND, compact_found   # match imports this module
         doc = db[FOUND].find_one({"_id": found_id, "user_id": user_id})
         if doc and doc.get("category"):
-            by_id[found_id] = compact_found(doc)
+            by_id[found_id] = tools.compact_found(doc)
     # only outfits whose pieces all still exist; the rest keep their template reasons
     outfits = [{"outfit_id": o["outfit_id"], "rank": o["rank"], "items": o["slots"],
                 "sub_scores": o.get("sub_scores") or {}, "missing_slots": o.get("missing_slots") or []}
@@ -200,9 +186,7 @@ def explain(result_id: str, user_id: str = Depends(get_current_user_id), db: Dat
     final = "llm" if source == "llm" and len(new) == len(stored) else "template"
     db[RESULTS].update_one({"_id": result_id}, {"$set": {
         "outfits": updated, "reason_source": final, "explain": True, "grounding_errors": problems,
-        "explained_at": _now(),
+        "explained_at": now(),
     }})
     logger.info(f"explain {result_id}: {source} for {len(new)}/{len(stored)} outfits")
-    return ExplainOut(result_id=result_id, reason_source=final,
-                      outfits=[ExplanationOut(outfit_id=o["outfit_id"], summary=o.get("summary") or "",
-                                              reasons=o.get("reasons") or []) for o in updated])
+    return _explain_out(result_id, final, updated)

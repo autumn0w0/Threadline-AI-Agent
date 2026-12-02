@@ -27,20 +27,20 @@ import re
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.runnables import RunnableConfig, RunnableLambda
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from ai_agent.agents import tools
 from ai_agent.agents.state import OutfitState
 from data.schemas import OutfitRequest
-from pipelines.outfit_scoring import SLOT_NOUNS
-from pipelines.personalization import build_profile
-from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASONS, SEASON_ALIASES
+from data.taxonomy import COLORS, FORMALITY, FORMALITY_ALIASES, SEASON_ALIASES, SEASONS
 from helper.llm.models import get_llm
-from helper.llm.prompts import load_prompt
+from helper.llm.prompts import load_prompt, prompt_chain
 from helper.logger import get_logger
 from helper.observability import trace_config
+from pipelines.outfit_scoring import SLOT_NOUNS
+from pipelines.personalization import build_profile
 
 logger = get_logger(__name__)
 
@@ -103,17 +103,10 @@ def _outfit_view(outfit: dict, by_id: dict[str, dict]) -> dict:
 
 def _describe(item: dict) -> str:
     a = item.get("attributes") or {}
-    bits = [tools.label(item)]
+    name = tools.label(item)
     details = [x for x in [", ".join(a.get("colors") or []), a.get("pattern"), a.get("formality"),
                            "/".join(a.get("style") or [])] if x and x != "solid"]
-    return f"{bits[0]} ({'; '.join(details)})" if details else bits[0]
-
-
-def _chain(prompt, llm):
-    """prompt -> llm, with the Langfuse prompt version linked to the generation."""
-    return RunnableLambda(lambda _: [HumanMessage(content=prompt.text)]).with_config(
-        run_name="build_messages", metadata=prompt.link_metadata
-    ) | llm
+    return f"{name} ({'; '.join(details)})" if details else name
 
 
 OUTERWEAR_WORDS = re.compile(r"\b(cold|chilly|freezing|rain\w*|wind\w*|snow\w*|winter|jacket|coat)\b", re.I)
@@ -150,7 +143,7 @@ def parse_request(state: OutfitState, config: RunnableConfig) -> dict:
     )
     errors: list[str] = []
     try:
-        parsed: OutfitRequest = _chain(prompt, get_llm(structured=OutfitRequest, temperature=0)).invoke({}, config=config)
+        parsed: OutfitRequest = prompt_chain(prompt, get_llm(structured=OutfitRequest, temperature=0)).invoke({}, config=config)
         if not isinstance(parsed, OutfitRequest):
             parsed = OutfitRequest.model_validate(parsed)
     except Exception as e:
@@ -244,7 +237,7 @@ def call_stylist(request: dict, outfits: list[dict], by_id: dict[str, dict], gro
         found_item_id=found_item_id,
     )
     try:
-        out = _chain(prompt, get_llm(structured=StylistOutput, temperature=0.4)).invoke({}, config=config)
+        out = prompt_chain(prompt, get_llm(structured=StylistOutput, temperature=0.4)).invoke({}, config=config)
         if not isinstance(out, StylistOutput):
             out = StylistOutput.model_validate(out)
         return [e.model_dump() for e in out.outfits], None

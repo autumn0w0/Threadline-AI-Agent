@@ -20,7 +20,7 @@ lives in the "Threadline AI — Execution Plan" doc.
 ```text
 ai_agent/     FastAPI app and HTTP routes (/api/v1/health, closet, outfits, match, chat)
   agents/     LangGraph flows, the router and their closet tools (outfit_graph.py, router.py)
-helper/       Settings, logger, DB clients (Mongo, Redis, Weaviate, S3), LLM layer
+helper/       Settings, logger, DB clients (Mongo, S3), LLM layer (LangChain models, prompts)
 pipelines/    Multi-step workflows (garment analysis, outfit scoring, DB/collection creation)
 prompts/      Jinja prompt templates, versioned in Langfuse
 data/         Pydantic schemas and the garment taxonomy
@@ -309,4 +309,5 @@ manual check against real S3 and is not collected by pytest.
 
 MongoDB holds closet records and (soon) recommendation requests/results and
 LangGraph conversation state. Original garment images live in S3; Mongo stores
-only their keys. Redis is for short-lived cache, Weaviate for vector search later.
+only their keys. Redis (cache) and Weaviate (vector search) run in docker-compose for later
+phases; the app has no client code for them yet.
