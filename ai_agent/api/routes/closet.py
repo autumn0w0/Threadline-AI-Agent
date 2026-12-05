@@ -4,7 +4,8 @@ Digital closet endpoints (PRD 6.1, FR-01..FR-04).
 Add-a-garment flow:
   1. POST /closet/items/upload-url      -> item_id + presigned S3 PUT URL
   2. app PUTs the photo straight to S3
-  3. POST /closet/items/{id}/analyze    -> AI-suggested attributes (saved as a draft)
+  3. POST /closet/items/{id}/analyze    -> AI-suggested attributes (saved as a draft); a photo that is
+                                           not a real garment (drawing, document...) is deleted -> 422
   4. user reviews / edits in the app
   5. POST /closet/items                 -> confirmed item saved to closet_items
 """
@@ -79,7 +80,17 @@ def analyze_item(
     _check_image_ref(body.image_ref, user_id, item_id)
     if db[ITEMS].find_one({"_id": item_id}, {"_id": 1}):
         raise HTTPException(status.HTTP_409_CONFLICT, "Item already saved; edit it instead")
-    suggestion = analyze_uploaded_photo(body.image_ref, user_id, analyze_garment, f"Garment analysis for {item_id}")
+    def remember_rejection(rejected: GarmentSuggestion) -> None:
+        # kept as a draft so this item_id can't be saved by hand afterwards (create_item -> 409)
+        db[DRAFTS].replace_one(
+            {"_id": item_id},
+            {"_id": item_id, "user_id": user_id, "image_ref": body.image_ref,
+             "suggestion": rejected.model_dump(), "created_at": now()},
+            upsert=True,
+        )
+
+    suggestion = analyze_uploaded_photo(body.image_ref, user_id, analyze_garment, f"Garment analysis for {item_id}",
+                                        on_reject=remember_rejection)
     db[DRAFTS].replace_one(
         {"_id": item_id},
         {"_id": item_id, "user_id": user_id, "image_ref": body.image_ref,
@@ -99,11 +110,13 @@ def create_item(
     db: Database = Depends(get_db),
 ):
     _check_image_ref(body.image_ref, user_id, body.item_id)
+    draft = db[DRAFTS].find_one({"_id": body.item_id, "user_id": user_id})
+    if draft and not draft["suggestion"].get("is_garment", True):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This photo was rejected as not clothing; upload a new photo")
     if not s3.image_exists(body.image_ref):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Image not uploaded yet")
 
     fields = body.model_dump(exclude={"item_id", "image_ref"})
-    draft = db[DRAFTS].find_one({"_id": body.item_id, "user_id": user_id})
     if draft:
         suggestion = GarmentSuggestion(**draft["suggestion"])
         confidence = suggestion.confidence

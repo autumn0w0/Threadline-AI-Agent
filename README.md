@@ -162,6 +162,25 @@ docker compose --env-file .env -f setup/docker-compose.yml down       # stop, ke
 docker compose --env-file .env -f setup/docker-compose.yml down -v    # stop and DELETE all data
 ```
 
+## Photos that are not clothing
+
+Every uploaded photo (closet and match) goes through the vision model, which first says what
+kind of image it is (`image_kind`: `photo`, `product_screenshot`, `drawing`, `document`, `other`).
+
+- `drawing`, `document` (ID, passport, card, receipt, anything with personal details) and
+  `other` are rejected: the photo is **deleted from S3 at once**, nothing else the model said is
+  kept, and `/analyze` returns 422 with a message saying why. Screenshots of real products are fine.
+- A rejected closet photo can't then be saved by hand: `POST /closet/items` returns 409.
+- Images are never sent to Langfuse: `helper/observability.py` turns off Langfuse's media upload
+  and masks image data in every trace.
+- Closet photos that were uploaded but never saved (the user gave up halfway) are removed by
+  `python -m scripts.cleanup_photos --delete` (dry run without `--delete`; photos younger than 24 h
+  are kept). Run it daily once there are real users. Found-item photos expire through the S3
+  lifecycle rule instead (`setup/s3/README.md`).
+
+After pulling this, run `python -m scripts.sync_prompts`: the app reads the `production` prompt
+from Langfuse, so the new `image_kind` instructions only take effect once they are pushed.
+
 ## Outfit recommendations (Phase 2)
 
 ```text

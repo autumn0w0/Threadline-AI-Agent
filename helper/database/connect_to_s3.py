@@ -163,6 +163,16 @@ def delete_user_images(user_id: str) -> int:
     return deleted
 
 
+def list_images(prefix: str = CLOSET_PREFIX):
+    """Yield (key, last_modified) for every object under {prefix}/ (all users)."""
+    if prefix not in _PREFIXES:
+        raise ValueError(f"Invalid prefix: {prefix!r}")
+    paginator = get_s3_client().get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=S3_BUCKET_NAME, Prefix=f"{prefix}/"):
+        for obj in page.get("Contents", []):
+            yield obj["Key"], obj["LastModified"]
+
+
 def image_ref_belongs_to(image_ref: str, user_id: str, item_id: str, prefix: str = CLOSET_PREFIX) -> bool:
     """True if image_ref is exactly {prefix}/{user_id}/{item_id}.{allowed ext}."""
     base, _, ext = (image_ref or "").rpartition(".")

@@ -56,9 +56,15 @@ class ItemAttributes(BaseModel):
         return v.strip().lower() or None if isinstance(v, str) else v
 
 
+ImageKind = Literal["photo", "product_screenshot", "drawing", "document", "other"]
+# Kinds that are never analysed into an item: drawings aren't a real garment, documents may hold personal data
+REJECTED_IMAGE_KINDS = ("drawing", "document", "other")
+
+
 class GarmentSuggestion(BaseModel):
     """AI-proposed details for one garment photo, after validation/normalization."""
     is_garment: bool = True
+    image_kind: ImageKind | None = None   # what the photo is; None for suggestions stored before this field
     category: Category | None = None
     type: str | None = None
     name: str | None = None

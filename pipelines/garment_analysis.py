@@ -5,6 +5,10 @@ Garment photo -> GarmentSuggestion.
 2. Normalize labels onto the taxonomy in data/taxonomy.py.
 3. Blank out anything the model was not confident about, so the user fills it
    in instead of trusting a guess (PRD 6.1 step 3).
+
+Photos that are not a real garment (a drawing, a document such as a passport, anything
+else) come back as is_garment=False with image_kind saying what they were; the API
+then deletes the photo (ai_agent/api/common.py).
 """
 import base64
 
@@ -12,7 +16,7 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from data import taxonomy
-from data.schemas import ATTRIBUTE_FIELDS, GarmentSuggestion, ItemAttributes
+from data.schemas import ATTRIBUTE_FIELDS, REJECTED_IMAGE_KINDS, GarmentSuggestion, ImageKind, ItemAttributes
 from helper.llm.models import get_vision_llm
 from helper.llm.prompts import LoadedPrompt, load_prompt, prompt_chain
 from helper.logger import get_logger
@@ -39,6 +43,7 @@ class FieldConfidence(BaseModel):
 
 class VisionGarment(BaseModel):
     is_garment: bool
+    image_kind: ImageKind = "photo"
     category: str | None = None
     type: str | None = None
     name: str | None = None
@@ -79,8 +84,10 @@ def to_suggestion(raw: VisionGarment, min_confidence: float | None = None) -> Ga
     """Normalize the model's answer and drop low-confidence fields."""
     threshold = settings.min_attribute_confidence if min_confidence is None else min_confidence
 
-    if not raw.is_garment:
-        return GarmentSuggestion(is_garment=False)
+    if not raw.is_garment or raw.image_kind in REJECTED_IMAGE_KINDS:
+        # nothing else from the model is kept: a document's description could hold personal data
+        kind = raw.image_kind if raw.image_kind in REJECTED_IMAGE_KINDS else "other"
+        return GarmentSuggestion(is_garment=False, image_kind=kind)
 
     confidence = {k: round(max(0.0, min(1.0, v)), 2) for k, v in raw.confidence.model_dump().items()}
     attributes = ItemAttributes(**{f: getattr(raw, f) for f in ATTRIBUTE_FIELDS})
@@ -102,6 +109,7 @@ def to_suggestion(raw: VisionGarment, min_confidence: float | None = None) -> Ga
 
     return GarmentSuggestion(
         is_garment=True,
+        image_kind=raw.image_kind,
         category=category,
         type=item_type,
         name=(raw.name or "").strip() or None,
@@ -125,7 +133,8 @@ def analyze_garment(image: bytes, mime_type: str, *, user_id: str | None = None)
     )
     suggestion = to_suggestion(raw)
     logger.info(
-        f"Garment analysed: is_garment={suggestion.is_garment} category={suggestion.category} "
+        f"Garment analysed: is_garment={suggestion.is_garment} image_kind={suggestion.image_kind} "
+        f"category={suggestion.category} "
         f"low_confidence={suggestion.low_confidence_fields}"
     )
     return suggestion
