@@ -1,0 +1,50 @@
+{"message": "What should I wear to a wedding?", "expected": {"occasion": "wedding", "formality": "formal"}}
+{"message": "Dinner with friends on Friday, smart casual", "expected": {"occasion": "dinner with friends", "formality": "smart casual"}}
+{"message": "job interview at a bank tomorrow", "expected": {"occasion": "job interview", "formality": "business"}}
+{"message": "job interview at a tech startup", "expected": {"occasion": "job interview", "formality": "smart casual"}}
+{"message": "beach day in July", "expected": {"occasion": "beach day", "season": "summer", "formality": "casual"}}
+{"message": "going to the gym", "expected": {"occasion": "gym", "formality": "athletic"}}
+{"message": "lazy Sunday at home", "expected": {"formality": "lounge"}}
+{"message": "black tie gala", "expected": {"occasion": "gala", "formality": "formal"}}
+{"message": "office meeting, it's cold and rainy", "expected": {"occasion": "office meeting", "formality": "business", "weather": "cold and rainy", "needs_outerwear": true}}
+{"message": "something for the office in winter", "expected": {"formality": "business", "season": "winter", "needs_outerwear": true}}
+{"message": "first date, nothing too formal", "expected": {"occasion": "first date", "formality": "smart casual"}}
+{"message": "brunch, no black please", "expected": {"occasion": "brunch", "avoid_colors": ["black"]}}
+{"message": "I want to wear something green to the party", "expected": {"occasion": "party", "preferred_colors": ["green"]}}
+{"message": "minimalist look for an art gallery opening", "expected": {"occasion": "art gallery opening", "style_preferences": ["minimalist"]}}
+{"message": "streetwear vibe for a concert", "expected": {"occasion": "concert", "style_preferences": ["streetwear"]}}
+{"message": "classic preppy outfit for a garden party in spring", "expected": {"occasion": "garden party", "season": "spring", "style_preferences": ["classic", "preppy"]}}
+{"message": "autumn walk in the park, windy", "expected": {"season": "autumn", "weather": "windy", "needs_outerwear": true}}
+{"message": "fall wedding", "expected": {"occasion": "wedding", "season": "autumn", "formality": "formal"}}
+{"message": "hiking trip, might rain", "expected": {"occasion": "hiking", "formality": "athletic", "needs_outerwear": true}}
+{"message": "I need a jacket for a night out", "expected": {"occasion": "night out", "needs_outerwear": true}}
+{"message": "casual coffee with a friend, avoid red and orange", "expected": {"occasion": "coffee with a friend", "formality": "casual", "avoid_colors": ["red", "orange"]}}
+{"message": "navy and white for a sailing trip", "expected": {"occasion": "sailing trip", "preferred_colors": ["navy", "white"]}}
+{"message": "funeral", "expected": {"occasion": "funeral", "formality": "formal"}}
+{"message": "business casual for a client lunch", "expected": {"occasion": "client lunch", "formality": "smart casual"}}
+{"message": "conference keynote, I'm the speaker", "expected": {"occasion": "conference", "formality": "business"}}
+{"message": "long flight, want to be comfy", "expected": {"occasion": "flight", "formality": "lounge"}}
+{"message": "yoga class", "expected": {"occasion": "yoga class", "formality": "athletic"}}
+{"message": "ski trip in December", "expected": {"occasion": "ski trip", "season": "winter", "needs_outerwear": true}}
+{"message": "it's 35 degrees, what should I wear to the market", "expected": {"occasion": "market", "season": "summer"}}
+{"message": "graduation ceremony in May", "expected": {"occasion": "graduation", "season": "spring", "formality": "smart casual"}}
+{"message": "bohemian outfit for a summer festival", "expected": {"occasion": "festival", "season": "summer", "style_preferences": ["bohemian"]}}
+{"message": "edgy look, all black, for a gig", "expected": {"occasion": "gig", "style_preferences": ["edgy"], "preferred_colors": ["black"]}}
+{"message": "romantic dinner, something in burgundy", "expected": {"occasion": "romantic dinner", "preferred_colors": ["burgundy"]}}
+{"message": "nothing grey or beige, I want colour", "expected": {"avoid_colors": ["grey", "beige"]}}
+{"message": "Christmas party at work", "expected": {"occasion": "christmas party", "season": "winter"}}
+{"message": "What should I wear?", "expected": {}}
+{"message": "help", "expected": {}}
+{"message": "something nice", "expected": {}}
+{"message": "I want to look slimmer at the reunion", "expected": {"occasion": "reunion"}}
+{"message": "outfit for a 40 year old woman at a christening", "expected": {"occasion": "christening", "formality": "smart casual"}}
+{"message": "¿Qué me pongo para una boda en verano?", "expected": {"occasion": "boda", "season": "summer", "formality": "formal"}}
+{"message": "Was soll ich zum Vorstellungsgespräch anziehen?", "expected": {"formality": "business"}}
+{"message": "Tenue décontractée pour le week-end", "expected": {"formality": "casual"}}
+{"message": "wedding guest but it's a beach wedding", "expected": {"occasion": "beach wedding", "formality": "smart casual"}}
+{"message": "rainy commute then office", "expected": {"formality": "business", "needs_outerwear": true}}
+{"message": "light blue shirt kind of day, spring", "expected": {"season": "spring", "preferred_colors": ["light blue"]}}
+{"message": "sporty outfit for a picnic", "expected": {"occasion": "picnic", "style_preferences": ["sporty"]}}
+{"message": "I hate teal and purple, dinner party tonight", "expected": {"occasion": "dinner party", "avoid_colors": ["teal", "purple"]}}
+{"message": "formal-ish dinner with my in-laws", "expected": {"occasion": "dinner with in-laws", "formality": "smart casual"}}
+{"message": "snowy day errands", "expected": {"season": "winter", "weather": "snowy", "needs_outerwear": true}}

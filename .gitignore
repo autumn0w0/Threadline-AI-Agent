@@ -9,3 +9,11 @@ dist/
 build/
 *.log
 logs/
+
+# AWS credentials downloads
+*accessKeys*.csv
+*credentials*.csv
+
+# Environment secrets
+.env.*
+!.env.example
