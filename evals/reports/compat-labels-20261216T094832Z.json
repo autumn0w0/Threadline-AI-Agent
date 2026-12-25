@@ -1,0 +1,93 @@
+{
+  "source": "labels",
+  "seed": 3,
+  "outfits": 300,
+  "skipped_untagged": 0,
+  "pairs": 2640,
+  "fitb_questions": 300,
+  "weights": {
+    "color": 0.3,
+    "formality": 0.3,
+    "pattern": 0.15,
+    "style": 0.25
+  },
+  "pairwise": 0.6277,
+  "pairwise_ties": 0.1364,
+  "fitb": 0.3958,
+  "by_slot": {
+    "bottom": {
+      "pairs": 543,
+      "pairwise": 0.6179
+    },
+    "one_piece": {
+      "pairs": 357,
+      "pairwise": 0.6527
+    },
+    "outerwear": {
+      "pairs": 297,
+      "pairwise": 0.6263
+    },
+    "shoes": {
+      "pairs": 900,
+      "pairwise": 0.645
+    },
+    "top": {
+      "pairs": 543,
+      "pairwise": 0.593
+    }
+  },
+  "by_template": {
+    "one_piece+shoes": {
+      "pairs": 804,
+      "pairwise": 0.6418
+    },
+    "top+bottom+shoes": {
+      "pairs": 1836,
+      "pairwise": 0.6215
+    }
+  },
+  "sub_score_alone": {
+    "color": {
+      "pairwise": 0.5422,
+      "ties": 0.717
+    },
+    "formality": {
+      "pairwise": 0.572,
+      "ties": 0.6174
+    },
+    "pattern": {
+      "pairwise": 0.5108,
+      "ties": 0.6867
+    },
+    "style": {
+      "pairwise": 0.5877,
+      "ties": 0.4201
+    }
+  },
+  "weight_search": {
+    "held_out_tuned": 0.6308,
+    "held_out_current": 0.6279,
+    "fold_best": [
+      {
+        "color": 0.3,
+        "formality": 0.25,
+        "pattern": 0.0,
+        "style": 0.45
+      },
+      {
+        "color": 0.3,
+        "formality": 0.15,
+        "pattern": 0.2,
+        "style": 0.35
+      }
+    ],
+    "best_on_all": {
+      "color": 0.35,
+      "formality": 0.25,
+      "pattern": 0.0,
+      "style": 0.4
+    },
+    "best_on_all_pairwise": 0.642,
+    "best_on_all_fitb": 0.3733
+  }
+}

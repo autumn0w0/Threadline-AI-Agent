@@ -42,6 +42,63 @@ A second run hit `429 RESOURCE_EXHAUSTED` (quota) on 24 calls and was discarded.
 **Cost per routed message:** about $0.0002 when the LLM is needed, $0 when rules decide
 (about half of this set; real traffic is mostly plain outfit requests, so likely more).
 
+## Outfit compatibility on Re-PolyVore (Phase 4, scorer quality)
+
+Polyvore outfits were put together by people, so the rule scorer (`pipelines/outfit_scoring.py`)
+should rank a real outfit above the same outfit with one piece swapped for a random item of the
+same slot. This measures the scorer without user feedback. `run` needs no LLM and no keys.
+
+```bash
+python -m evals.compat_eval run                   # sheet labels + pixel colours (default)
+python -m evals.compat_eval run --source pixels   # colour only
+python -m evals.compat_eval run --source claude   # full tags by Claude (after `apply-claude`)
+python -m evals.compat_eval run --source gemini   # tags from the app's vision pipeline (after `gemini`)
+python -m evals.export_tags_xlsx                  # Excel: every item with photo + tags, outfit scores
+```
+
+Rebuilding the data (needs `POLYVORE_DIR`, default `../Threadline-data`, with `re_polyvore_items.csv`):
+`sample --n 300` -> `colors` -> `sheets` -> label the sheets -> `apply-labels FILE`.
+`gemini --max-calls N` tags the same items with `analyze_garment` (saves after every call, so a
+quota stop keeps what was paid for). The contact sheets go to `$POLYVORE_DIR/compat_eval_work/`.
+
+| File | Rows | What |
+| --- | --- | --- |
+| `data/polyvore_sample.jsonl` | 300 outfits / 1,098 items | seed 7; 181 top+bottom+shoes, 119 one_piece+shoes; outerwear and one bag when the outfit has exactly one |
+| `data/polyvore_tags.jsonl` | 1,098 | `pixels` (colour from the image, white background removed) and `labels` per item |
+| `data/polyvore_claude_tags.txt` | 1,098 | `sheet,cell,type\|name\|material\|seasons`: the rest of the fields `analyze_garment` returns, by Claude on 2026-12-16 from the same sheets; `apply-claude` merges them with the sheet labels into `claude` tags. Same scores as `labels` (the scorer reads colour, pattern, formality, style; seasons only matter when a request names one) |
+| `data/polyvore_sheet_labels.txt` | 1,098 | `sheet,cell,formality,pattern,styles[,colour fix]`, labelled by Claude on 2026-12-16 from contact sheets shuffled across outfits, so the labeller never saw which pieces were worn together |
+
+Category map: top -> top; pants, skirt -> bottom; dress, jumpsuit -> dress; shoes -> footwear;
+outwear -> outerwear; bag -> accessory. Jewellery, eyewear, hats etc. are not used.
+
+Measures: **pairwise** = real outfit vs one-slot swap, 3 swaps per non-accessory slot, ties count
+half (random 50%). **FITB** = one hidden core piece, pick it from 4 candidates (random 25%). The
+scorer gets an empty `OutfitRequest`, so this tests "do these pieces go together", not "does this
+fit the request". The weight search tries every weight set on a 0.05 grid, tuned on half the
+outfits and scored on the other half.
+
+### Results, 2026-12-16 (current weights: colour 0.30, formality 0.30, pattern 0.15, style 0.25)
+
+| Tags | Pairwise | FITB | Notes |
+| --- | --- | --- | --- |
+| labels | **64.1%** (seeds 1-5: 62.6-64.1%) | **38.8%** (33.7-39.6%) | ties 14-16% |
+| pixels (colour only) | 53.8% | 28.4% | ties 72% |
+
+Each sub-score alone (labels, seed 7): style 59.1%, formality 57.2%, colour 53.8%, pattern 51.9%.
+Colour and pattern tie in about 70% of pairs: most Polyvore pieces are neutrals or solids, and the
+colour rules score any outfit with at most one accent colour at 1.0.
+
+Weight search: tuned weights score 62.0-64.6% held out vs 62.5-64.1% for the current ones,
+within noise on every seed. **The current weights are fine. The limit is what the sub-scores can
+tell apart.** The best candidates to improve next are colour (judge neutral combinations, e.g.
+black + brown, and tone/saturation instead of only accent pairs) and pattern (which pattern
+pairs work).
+
+Limits: one labeller (Claude), not the app's Gemini tags, so the numbers measure the scorer on
+clean tags; run `gemini` + `run --source gemini` to measure the full pipeline. Polyvore is
+mostly women's fashion from 2007-2018 product photos. A random swap is an easy negative, so these
+numbers are an upper bound on how well the scorer separates close outfits.
+
 ## Open
 
 - Gemini free-tier quota runs out within ~100 calls. The Cohere fallback did not save those
