@@ -12,13 +12,14 @@ python -m evals.run_evals parse  --mode llm       # the real parse_request promp
 
 LLM modes read keys from `.env` (or `THREADLINE_ENV_FILE=/path/to/.env`). A run where any
 LLM call failed exits with code 2 and lists the errors, so a quota or network problem can't
-pass as a model result.
+pass as a model result. LLM calls are paced at 12 per minute, under Gemini's free-tier limit of
+15 (`router --mode full` takes about 6 minutes); on a paid key use `--rpm 0` to turn pacing off.
 
 ## Data (labelled by QA, Gengar)
 
 | File | Rows | Format |
 | --- | --- | --- |
-| `data/router.jsonl` | 105 | `{message, has_thread, has_found_item, expected_intent}`; all 5 intents, non-English, typos, emoji, prompt injection, mixed closet + outfit questions |
+| `data/router.jsonl` | 119 | `{message, has_thread, has_found_item, expected_intent}`; all 5 intents, non-English, typos, emoji, prompt injection, mixed closet + outfit questions |
 | `data/parse_request.jsonl` | 50 | `{message, expected}`: only the fields the message states or clearly implies; body/age/gender messages must add nothing |
 
 Scoring: router = exact intent. Parser = every expected field right (occasion: half its words
@@ -41,6 +42,14 @@ A second run hit `429 RESOURCE_EXHAUSTED` (quota) on 24 calls and was discarded.
 
 **Cost per routed message:** about $0.0002 when the LLM is needed, $0 when rules decide
 (about half of this set; real traffic is mostly plain outfit requests, so likely more).
+
+**Router, 2026-12-26 (107 rows, no failed LLM calls): 101 / 107 correct (94.4%)**: rules 54 / 54,
+LLM 47 / 53. This is the baseline before the "more than one" rules in `prompts/router/route.jinja`
+and the last 12 rows of `router.jsonl` (new wordings, to check those rules generalise) were added.
+
+**After those changes, same day (119 rows, no failed LLM calls): 118 / 119 correct (99.2%)**: rules
+55 / 55, LLM 63 / 64, all 12 new rows right. One run. The only miss is `eh` with a thread open, which
+is ambiguous. Report: `reports/router-full-20261226T113310Z.md`.
 
 ## Outfit compatibility on Re-PolyVore (Phase 4, scorer quality)
 

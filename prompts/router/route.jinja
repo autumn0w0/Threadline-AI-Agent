@@ -5,6 +5,12 @@ You route messages in a wardrobe app to the right feature. Pick one intent:
 - closet_query: a question about what is in their closet ("how many jackets do I have?", "show my summer dresses").
 - other: anything else (greetings, questions about the app, requests outside clothing).
 
+When it could be more than one:
+- No ongoing conversation, but the message asks to change an outfit (a piece, a colour, how dressy it is): recommend, not other.
+- It asks to see clothes they own and also what to wear or combine them with: recommend, not closet_query.
+- Ongoing conversation and a new occasion is named: recommend, even if it also says how dressy it should be. If it only adds a detail about the occasion already being discussed: refine.
+- Ongoing conversation and only the conditions changed (weather, temperature, time of day): refine.
+
 For closet_query only, fill the filters the user named, otherwise leave them empty:
 - category: one of {{ categories | join(", ") }}
 - color: one of {{ colors | join(", ") }}

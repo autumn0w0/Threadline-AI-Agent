@@ -77,6 +77,20 @@ class Usage(BaseCallbackHandler):
                 "estimated_cost_usd": self.cost()}
 
 
+class Pacer:
+    """Spaces LLM calls evenly so a run stays under the provider's requests-per-minute limit."""
+
+    def __init__(self, rpm: float):
+        self.gap = 60 / rpm if rpm > 0 else 0.0
+        self.next_at = 0.0
+
+    def wait(self) -> None:
+        delay = self.next_at - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self.next_at = time.monotonic() + self.gap
+
+
 def load(name: str) -> list[dict]:
     return [json.loads(line) for line in (DATA / name).read_text().splitlines() if line.strip()]
 
@@ -95,12 +109,14 @@ class _Errors(logging.Handler):
         self.last = record.getMessage()[:300]
 
 
-def eval_router(mode: str) -> dict:
-    rows, usage, results = load("router.jsonl"), Usage(), []
+def eval_router(mode: str, rpm: float = 0) -> dict:
+    rows, usage, results, pacer = load("router.jsonl"), Usage(), [], Pacer(rpm)
     errors = _Errors()
     logging.getLogger("ai_agent.agents.router").addHandler(errors)
     for r in rows:
         ctx = {"has_thread": r["has_thread"], "has_found_item": r["has_found_item"]}
+        if mode == "full" and rule_route(r["message"], **ctx) is None:   # this row needs the LLM
+            pacer.wait()
         t0 = time.perf_counter()
         if mode == "rules":
             d = rule_route(r["message"], **ctx)
@@ -155,10 +171,12 @@ def _field_ok(field: str, expected: Any, got: Any) -> bool:
     return expected == got
 
 
-def eval_parse(mode: str) -> dict:
-    rows, usage, results = load("parse_request.jsonl"), Usage(), []
+def eval_parse(mode: str, rpm: float = 0) -> dict:
+    rows, usage, results, pacer = load("parse_request.jsonl"), Usage(), [], Pacer(rpm)
     defaults = OutfitRequest().model_dump()
     for r in rows:
+        if mode == "llm":
+            pacer.wait()
         t0 = time.perf_counter()
         error = None
         if mode == "keywords":
@@ -241,11 +259,13 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("suite", choices=["router", "parse"])
     p.add_argument("--mode", required=True, choices=["rules", "full", "keywords", "llm"])
+    p.add_argument("--rpm", type=float, default=12,
+                   help="max LLM calls per minute (default 12, under Gemini's free-tier 15; 0 = no limit)")
     a = p.parse_args(argv)
     valid = {"router": {"rules", "full"}, "parse": {"keywords", "llm"}}
     if a.mode not in valid[a.suite]:
         p.error(f"{a.suite} modes: {', '.join(sorted(valid[a.suite]))}")
-    out = eval_router(a.mode) if a.suite == "router" else eval_parse(a.mode)
+    out = eval_router(a.mode, a.rpm) if a.suite == "router" else eval_parse(a.mode, a.rpm)
     flush()
     path = write_report(a.suite, a.mode, out)
     print(json.dumps({k: v for k, v in out["metrics"].items() if not isinstance(v, dict)}, indent=1))

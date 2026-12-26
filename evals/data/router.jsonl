@@ -105,3 +105,15 @@
 {"message": "does this jacket go with my jeans?", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
 {"message": "no idea what to wear to a wedding", "has_thread": true, "has_found_item": false, "expected_intent": "recommend"}
 {"message": "what about the party on Friday, but casual", "has_thread": true, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "different trousers please", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "make it a bit smarter", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "something less flashy", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "list my blue shirts and tell me which trousers to wear with them", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "do I have a black blazer, and what should I wear under it?", "has_thread": false, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "now I need something for a job interview on Monday", "has_thread": true, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "and for my cousin's graduation next week? keep it smart", "has_thread": true, "has_found_item": false, "expected_intent": "recommend"}
+{"message": "turns out it'll be really cold tonight", "has_thread": true, "has_found_item": false, "expected_intent": "refine"}
+{"message": "it got moved to the evening", "has_thread": true, "has_found_item": false, "expected_intent": "refine"}
+{"message": "the wedding is outdoors by the way", "has_thread": true, "has_found_item": false, "expected_intent": "refine"}
+{"message": "how many grey jumpers do I own?", "has_thread": true, "has_found_item": false, "expected_intent": "closet_query"}
+{"message": "can you change my email address?", "has_thread": false, "has_found_item": false, "expected_intent": "other"}
